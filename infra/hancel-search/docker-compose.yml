@@ -1,0 +1,44 @@
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET}
+      - SEARXNG_BASE_URL=http://searxng:8080/
+    volumes:
+      - ./searxng-settings.yml:/etc/searxng/settings.yml:ro
+    networks:
+      - internal
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  hancel-search-api:
+    image: node:22-alpine
+    restart: unless-stopped
+    command: ["node", "/app/server.mjs"]
+    depends_on:
+      - searxng
+    environment:
+      - PORT=8787
+      - SEARXNG_URL=http://searxng:8080
+      - API_KEY=${HANCEL_SEARCH_API_KEY}
+    volumes:
+      - ./server.mjs:/app/server.mjs:ro
+    networks:
+      internal: {}
+      dokploy-network:
+        aliases:
+          - hancel-search-api
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+networks:
+  internal:
+  dokploy-network:
+    external: true

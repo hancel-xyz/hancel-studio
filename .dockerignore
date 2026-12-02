@@ -1,0 +1,11 @@
+.git
+.gitignore
+.next
+node_modules
+.env*
+!.env.example
+infra/
+PLOGY_Carousel_Agent_Kit/
+plogy-captions-skill.md
+*.log
+tsconfig.tsbuildinfo
