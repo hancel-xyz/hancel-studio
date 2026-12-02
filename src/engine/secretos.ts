@@ -14,10 +14,13 @@ import { supabaseAdmin } from "./supabase-admin"
  * usuario de Composio y por tanto sus propias conexiones.
  */
 
+export type ProveedorBusqueda = "serper" | "hancel_search"
+
 export type SecretosCuenta = {
   claude_oauth_token: string | null
   claude_token_updated_at: string | null
   serper_api_key: string | null
+  search_provider: ProveedorBusqueda
   composio_user_id: string | null
   model_analisis: string
   model_angulo: string
@@ -38,6 +41,7 @@ const VACIO: SecretosCuenta = {
   claude_oauth_token: null,
   claude_token_updated_at: null,
   serper_api_key: null,
+  search_provider: "serper",
   composio_user_id: null,
   model_analisis: "claude-haiku-4-5-20251001",
   model_angulo: "claude-sonnet-5",

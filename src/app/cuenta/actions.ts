@@ -115,14 +115,16 @@ export async function guardarModeloIA(
   }
 }
 
-// ------------------------------------------------------------------- serper
+// ------------------------------------------------------------------- buscador
 
 /**
- * La clave de Serper de la empresa abierta, la que paga sus busquedas de
- * noticias. Cada empresa tiene la suya: no hay clave compartida ni de respaldo
- * en el entorno. Se guarda entera y se devuelve enmascarada.
+ * El buscador de noticias de la empresa abierta: puede elegir entre el
+ * servicio propio Hancel Search (sin clave por cuenta) o su propia clave de
+ * Serper. La clave de Serper se guarda entera y se devuelve enmascarada.
  */
 export type EstadoSerper = {
+  proveedor: "serper" | "hancel_search"
+  hancelSearchDisponible: boolean
   configurado: boolean
   vistaPrevia: string | null
   /** Se conserva por compatibilidad con la interfaz: ya no hay clave de entorno. */
@@ -130,13 +132,47 @@ export type EstadoSerper = {
 }
 
 export async function estadoSerper(): Promise<EstadoSerper> {
-  const { secretosDe } = await import("@/engine/secretos")
-  const valor = (await secretosDe(await cuenta())).serper_api_key?.trim()
-  if (!valor) return { configurado: false, vistaPrevia: null, soloEnEntorno: false }
+  const [{ secretosDe }, { hancelSearchDisponible }] = await Promise.all([
+    import("@/engine/secretos"),
+    import("@/engine/serper"),
+  ])
+  const s = await secretosDe(await cuenta())
+  const valor = s.serper_api_key?.trim()
+  const proveedor = s.search_provider === "hancel_search" ? "hancel_search" : "serper"
   return {
-    configurado: true,
-    vistaPrevia: valor.length > 10 ? `${valor.slice(0, 6)}…${valor.slice(-4)}` : "••••",
+    proveedor,
+    hancelSearchDisponible: hancelSearchDisponible(),
+    configurado: Boolean(valor),
+    vistaPrevia: valor ? (valor.length > 10 ? `${valor.slice(0, 6)}…${valor.slice(-4)}` : "••••") : null,
     soloEnEntorno: false,
+  }
+}
+
+export async function guardarProveedorBusqueda(
+  proveedor: "serper" | "hancel_search",
+  claveSerper?: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (proveedor !== "serper" && proveedor !== "hancel_search") {
+    return { ok: false, error: "Proveedor de busqueda no valido." }
+  }
+  const campos: { search_provider: "serper" | "hancel_search"; serper_api_key?: string | null } = {
+    search_provider: proveedor,
+  }
+  if (typeof claveSerper === "string") {
+    const limpio = claveSerper.trim()
+    if (limpio.length > 0 && limpio.length < 20) {
+      return { ok: false, error: "Esa clave es demasiado corta para ser de Serper." }
+    }
+    // Solo actualiza la clave si el usuario escribio una nueva (o envio cadena vacia al guardar en modo Serper sin clave previa).
+    if (limpio.length > 0) campos.serper_api_key = limpio
+  }
+  try {
+    const { guardarSecretos } = await import("@/engine/secretos")
+    await guardarSecretos(await cuenta(), campos)
+    revalidatePath("/", "layout")
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
 

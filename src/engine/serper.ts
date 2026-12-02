@@ -1,9 +1,9 @@
-import { secretosDe } from "./secretos"
+import { secretosDe, type ProveedorBusqueda } from "./secretos"
 import { RESULTS_PER_SEARCH, type SearchSpec, ventanaValida } from "./config"
 
-const SERPER_NEWS_URL = "https://google.serper.dev/news"
+const SERPER_BASE_URL = "https://google.serper.dev"
 
-/** Forma de cada resultado en la respuesta de Serper News. */
+/** Forma de cada resultado en la respuesta de noticias (Serper / Hancel Search). */
 export type SerperNewsItem = {
   title?: string
   link?: string
@@ -13,20 +13,43 @@ export type SerperNewsItem = {
   imageUrl?: string
 }
 
-/**
- * La clave de Serper de una empresa. Cada una paga sus propias busquedas: no
- * hay clave compartida ni de respaldo en el entorno.
- */
-async function apiKey(accountId: string): Promise<string> {
-  const key = (await secretosDe(accountId)).serper_api_key?.trim()
-  if (!key) {
-    throw new Error("Falta la clave de Serper. Ponla en Configuracion, en Conexiones.")
-  }
-  return key
+export function hancelSearchDisponible(): boolean {
+  return Boolean(process.env.HANCEL_SEARCH_URL?.trim() && process.env.HANCEL_SEARCH_API_KEY?.trim())
+}
+
+type DestinoBusqueda = {
+  proveedor: ProveedorBusqueda
+  etiqueta: string
+  baseUrl: string
+  apiKey: string
 }
 
 /**
- * Ejecuta una busqueda de noticias en Serper.
+ * Resuelve contra que buscador habla una empresa:
+ * - `hancel_search`: servicio propio de Hancel (URL y API key en el entorno).
+ * - `serper`: clave propia de la empresa en `account_secrets`.
+ */
+async function destinoBusqueda(accountId: string): Promise<DestinoBusqueda> {
+  const s = await secretosDe(accountId)
+  if (s.search_provider === "hancel_search") {
+    const baseUrl = process.env.HANCEL_SEARCH_URL?.trim().replace(/\/+$/, "")
+    const key = process.env.HANCEL_SEARCH_API_KEY?.trim()
+    if (!baseUrl || !key) {
+      throw new Error("Falta configurar HANCEL_SEARCH_URL o HANCEL_SEARCH_API_KEY en el servidor.")
+    }
+    return { proveedor: "hancel_search", etiqueta: "Hancel Search", baseUrl, apiKey: key }
+  }
+
+  const key = s.serper_api_key?.trim()
+  if (!key) {
+    throw new Error("Falta la clave de Serper. Ponla en Configuracion, en Conexiones, o cambia a Hancel Search.")
+  }
+  return { proveedor: "serper", etiqueta: "Serper", baseUrl: SERPER_BASE_URL, apiKey: key }
+}
+
+/**
+ * Ejecuta una busqueda de noticias en el proveedor configurado de la empresa
+ * (Hancel Search o Serper).
  *
  * Lanza si la respuesta no es 2xx: quien orquesta decide si una busqueda caida
  * tumba la corrida entera o solo se salta (ver `ingest.ts`, que las aisla).
@@ -36,16 +59,16 @@ export async function searchNews(
   spec: SearchSpec,
   signal?: AbortSignal
 ): Promise<SerperNewsItem[]> {
-  const key = await apiKey(accountId)
+  const destino = await destinoBusqueda(accountId)
 
   // Serper corta a 5 peticiones por segundo y devuelve 429. Aun con la
   // concurrencia limitada de la ingesta, una rafaga puede rozar el limite, asi
   // que un 429 no es un fallo definitivo: se espera y se reintenta. Tres
   // intentos con espera creciente (0,6s, 1,2s, 2,4s) cubren de sobra un pico.
   for (let intento = 0; intento < 3; intento++) {
-    const response = await fetch(SERPER_NEWS_URL, {
+    const response = await fetch(`${destino.baseUrl}/news`, {
       method: "POST",
-      headers: { "X-API-KEY": key, "Content-Type": "application/json" },
+      headers: { "X-API-KEY": destino.apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         q: spec.q,
         num: spec.num ?? RESULTS_PER_SEARCH,
@@ -53,7 +76,7 @@ export async function searchNews(
         hl: spec.hl,
         gl: spec.gl,
       }),
-      signal,
+      signal: signal ?? AbortSignal.timeout(25_000),
     })
 
     if (response.status === 429 && intento < 2) {
@@ -64,7 +87,7 @@ export async function searchNews(
     if (!response.ok) {
       const detail = await response.text().catch(() => "")
       throw new Error(
-        `Serper respondio ${response.status} para "${spec.q}": ${detail.slice(0, 300)}`
+        `${destino.etiqueta} respondio ${response.status} para "${spec.q}": ${detail.slice(0, 300)}`
       )
     }
 
@@ -72,26 +95,24 @@ export async function searchNews(
     return payload.news ?? []
   }
 
-  throw new Error(`Serper sigue con 429 para "${spec.q}" tras 3 intentos.`)
+  throw new Error(`${destino.etiqueta} sigue con 429 para "${spec.q}" tras 3 intentos.`)
 }
 
 // ------------------------------------------------------------------ web
 
-const SERPER_SEARCH_URL = "https://google.serper.dev/search"
-
 export type ResultadoWeb = { titulo: string; url: string; extracto: string; fecha: string | null; medio: string | null; imagen: string | null }
 
 /**
- * Busqueda web de Google (resultados organicos y, si vienen, las noticias del
- * bloque "Top stories"). Es el material de investigacion de cada noticia desde
- * que Composio retiro su buscador (nov. 2026). `[]` si falla: el analisis
- * sigue con el titular y el snippet.
+ * Busqueda web (resultados organicos y, si vienen, las noticias del bloque
+ * "Top stories"). Usa el buscador configurado de la cuenta (Hancel Search o
+ * Serper). `[]` si falla: el analisis sigue con el titular y el snippet.
  */
 export async function buscarWebSerper(accountId: string, consulta: string, signal?: AbortSignal): Promise<ResultadoWeb[]> {
   try {
-    const response = await fetch(SERPER_SEARCH_URL, {
+    const destino = await destinoBusqueda(accountId)
+    const response = await fetch(`${destino.baseUrl}/search`, {
       method: "POST",
-      headers: { "X-API-KEY": await apiKey(accountId), "Content-Type": "application/json" },
+      headers: { "X-API-KEY": destino.apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({ q: consulta.slice(0, 250), num: 10, gl: "co", hl: "es" }),
       signal: signal ?? AbortSignal.timeout(20_000),
     })
@@ -117,8 +138,6 @@ export async function buscarWebSerper(accountId: string, consulta: string, signa
 
 // ------------------------------------------------------------------ imagenes
 
-const SERPER_IMAGES_URL = "https://google.serper.dev/images"
-
 export type ImagenEncontrada = {
   url: string
   ancho: number
@@ -134,9 +153,9 @@ export type ImagenEncontrada = {
  * busqueda que no entiende devuelve algo bonito y ajeno. Aqui hace falta lo
  * contrario, la cosa exacta de la que habla la noticia.
  *
- * Por eso Google, a traves de Serper, que ya esta pagado y configurado para la
- * ingesta. Se piden varias y se filtra: las muy pequeñas se ven rotas al
- * ampliarlas y las muy apaisadas no encajan en un circulo.
+ * Usa el buscador configurado de la empresa (Hancel Search o Serper). Se piden
+ * varias y se filtra: las muy pequeñas se ven rotas al ampliarlas y las muy
+ * apaisadas no encajan en un circulo.
  */
 const BANCOS_CON_MARCA =
   /(shutterstock|istockphoto|gettyimages|alamy|dreamstime|depositphotos|123rf|adobestock|stock\.adobe|bigstockphoto|canstockphoto|agefotostock|vecteezy|freepik|colourbox|pond5|stocksy)\./i
@@ -146,10 +165,11 @@ export async function searchImage(
   consulta: string,
   signal?: AbortSignal
 ): Promise<ImagenEncontrada[]> {
-  const response = await fetch(SERPER_IMAGES_URL, {
+  const destino = await destinoBusqueda(accountId)
+  const response = await fetch(`${destino.baseUrl}/images`, {
     method: "POST",
     headers: {
-      "X-API-KEY": await apiKey(accountId),
+      "X-API-KEY": destino.apiKey,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ q: consulta, num: 10 }),

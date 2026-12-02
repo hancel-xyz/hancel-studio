@@ -1,0 +1,75 @@
+use_default_settings: true
+
+general:
+  debug: false
+  instance_name: "Hancel Search"
+  contact_url: "mailto:search@hancel.co"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "es-CO"
+  formats:
+    - html
+    - json
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  # La clave secreta real se inyecta via env SEARXNG_SECRET en k8s.
+  secret_key: "changeme-injected-by-env"
+  # SearXNG solo vive en red interna ClusterIP detras del gateway autenticado.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+outgoing:
+  request_timeout: 8.0
+  max_request_timeout: 15.0
+  pool_connections: 40
+  pool_maxsize: 15
+  enable_http2: true
+
+engines:
+  # --- General (web) ---
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: qwant
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  # Google web suele aplicar CAPTCHA/429 a IPs de datacenter; se desactiva para evitar lentitud.
+  - name: google
+    disabled: true
+
+  # --- Noticias ---
+  - name: bing news
+    disabled: false
+  - name: google news
+    disabled: false
+  - name: duckduckgo news
+    disabled: false
+  - name: qwant news
+    disabled: false
+  - name: yahoo news
+    disabled: false
+
+  # --- Imagenes ---
+  - name: bing images
+    disabled: false
+  - name: duckduckgo images
+    disabled: false
+  - name: qwant images
+    disabled: false
+  - name: openverse
+    disabled: false
+  - name: google images
+    disabled: true

@@ -1344,3 +1344,11 @@ create table if not exists public.web_entregas (
 );
 create index if not exists web_entregas_account_idx on public.web_entregas (account_id, created_at desc);
 alter table public.web_entregas enable row level security;
+
+-- Proveedor de busqueda por cuenta (aplicada el 2026-12-01): permite elegir
+-- entre el servicio propio Hancel Search y Serper.
+alter table public.account_secrets
+  add column if not exists search_provider text not null default 'serper';
+alter table public.account_secrets drop constraint if exists account_secrets_search_provider_check;
+alter table public.account_secrets add constraint account_secrets_search_provider_check
+  check (search_provider in ('serper', 'hancel_search'));

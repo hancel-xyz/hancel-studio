@@ -2,7 +2,7 @@ import { llamarClaude, parsearJSONDeClaude } from "../claude/messages"
 import { modelosClaude } from "../claude/modelos"
 import { supabaseAdmin } from "../supabase-admin"
 import { getSettings } from "../schedule"
-import { guardarBusqueda, guardarFuenteNoticia } from "../redaccion/fuentes"
+import { guardarBusqueda, guardarFuenteNoticia, leerPagina } from "../redaccion/fuentes"
 import { DIAS_DE_FRESCURA, diasDeAntiguedad, esVieja } from "./frescura"
 import { investigarEnLaWeb } from "./composio"
 
@@ -205,11 +205,16 @@ export async function analizarPendientes(
             return
           }
 
-          // Composio sale a la web; el modelo no. Si no trae nada se analiza con
-          // el snippet: una noticia sin material no es un fallo, es una noticia
-          // con menos contexto, y el propio agente la marca 'failed'.
-          const busqueda = await investigarEnLaWeb(`${noticia.title} ${noticia.tema}`.trim(), accountId)
-          const material = busqueda?.texto ?? null
+          // Primero se intenta leer el articulo original directo ($0, sin gastar
+          // cuota ni saturar el buscador). Solo si no se deja leer (muro de pago,
+          // bloqueo o poco texto) se consulta la busqueda web; la redaccion igual
+          // busca fuentes adicionales para las pocas noticias que pasan el filtro.
+          const pagina = await leerPagina(noticia.link)
+          const textoDirecto = pagina?.texto && pagina.texto.length >= 400 ? pagina.texto : null
+          const busqueda = textoDirecto
+            ? null
+            : await investigarEnLaWeb(`${noticia.title} ${noticia.tema}`.trim(), accountId)
+          const material = textoDirecto ?? busqueda?.texto ?? null
 
           const prompt = `NOTICIA A CONSOLIDAR Y CALIFICAR
 - titulo: ${noticia.title}
