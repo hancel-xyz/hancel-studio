@@ -38,38 +38,44 @@ engines:
     disabled: false
   - name: duckduckgo
     disabled: false
-  - name: brave
-    disabled: false
-  - name: qwant
-    disabled: false
   - name: startpage
     disabled: false
   - name: wikipedia
     disabled: false
-  # Google web suele aplicar CAPTCHA/429 a IPs de datacenter; se desactiva para evitar lentitud.
+  # Motores con bloqueo frecuente o URLs rotas en datacenter
   - name: google
+    disabled: true
+  - name: brave
+    disabled: true
+  - name: qwant
+    disabled: true
+  - name: wikinews
     disabled: true
 
   # --- Noticias ---
   - name: bing news
     disabled: false
-  - name: google news
-    disabled: false
-  - name: duckduckgo news
-    disabled: false
-  - name: qwant news
-    disabled: false
   - name: yahoo news
     disabled: false
+  - name: google news
+    disabled: true
+  - name: duckduckgo news
+    disabled: true
+  - name: qwant news
+    disabled: true
+  - name: brave.news
+    disabled: true
+  - name: reuters
+    disabled: true
 
   # --- Imagenes ---
   - name: bing images
     disabled: false
   - name: duckduckgo images
     disabled: false
-  - name: qwant images
-    disabled: false
   - name: openverse
     disabled: false
+  - name: qwant images
+    disabled: true
   - name: google images
     disabled: true

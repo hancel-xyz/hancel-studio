@@ -565,6 +565,79 @@ async function handleNews(body) {
   return out
 }
 
+const STOPWORDS = new Set([
+  "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a",
+  "en", "por", "para", "con", "sin", "sobre", "entre", "hasta", "desde", "hacia",
+  "que", "como", "cuando", "donde", "quien", "cual", "segun", "ante", "tras",
+  "pero", "mas", "muy", "este", "esta", "estos", "estas", "ese", "esa", "eso",
+  "su", "sus", "se", "le", "les", "lo", "no", "si", "ya", "ser", "fue", "son",
+  "esta", "estan", "hay", "ha", "han", "puede", "pueden", "tambien", "todo",
+  "toda", "todos", "todas", "otro", "otra", "otros", "otras", "nuevo", "nueva",
+  "the", "and", "for", "with", "from", "that", "this", "are", "was", "were",
+  "has", "have", "had", "into", "over", "after", "about", "its", "their",
+])
+
+function extractKeywords(text) {
+  const clean = (text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .toLowerCase()
+  const words = []
+  const seen = new Set()
+  for (const w of clean.split(/\s+/)) {
+    if (w.length < 3 || STOPWORDS.has(w) || seen.has(w)) continue
+    seen.add(w)
+    words.push(w)
+  }
+  return words
+}
+
+/**
+ * Acorta un titular largo ("El PIB agropecuario de Colombia cayo 6,7% ...")
+ * a una consulta de 5-7 terminos clave para que Bing News / Google News /
+ * SearXNG encuentren otros medios cubriendo el mismo hecho.
+ */
+function buildFocusedQuery(q, maxWords = 6) {
+  const tokens = (q || "")
+    .replace(/["""'‘’«»()[\]:;!?¡¿—–-]/g, " ")
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+  const kept = []
+  const seen = new Set()
+  for (const raw of tokens) {
+    const norm = raw
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9%]/g, "")
+    if (norm.length < 3 || STOPWORDS.has(norm) || seen.has(norm)) continue
+    seen.add(norm)
+    kept.push(raw.replace(/^[,.:;]+|[,.:;]+$/g, ""))
+    if (kept.length >= maxWords) break
+  }
+  return kept.length > 0 ? kept.join(" ") : q.slice(0, 80)
+}
+
+/**
+ * Verifica que un resultado realmente tenga relacion con la consulta
+ * (evita basura de motores que devuelven resultados por defecto como dafont o foros).
+ */
+function matchesQuery(keywords, title, snippet, url) {
+  if (keywords.length === 0) return true
+  const haystack = `${title || ""} ${snippet || ""} ${url || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+  let hits = 0
+  for (const kw of keywords) {
+    if (haystack.includes(kw)) hits++
+  }
+  const minHits = keywords.length >= 4 ? 2 : 1
+  return hits >= minHits
+}
+
 async function handleSearch(body) {
   const q = String(body.q || "").trim()
   if (!q) return { organic: [], topStories: [] }
@@ -572,56 +645,143 @@ async function handleSearch(body) {
   const hl = String(body.hl || "es").trim()
   const gl = String(body.gl || "co").trim()
 
-  const cacheKey = `search|${q.toLowerCase()}|${num}|${hl}|${gl}`
+  const cacheKey = `search|v2|${q.toLowerCase()}|${num}|${hl}|${gl}`
   const cached = cacheGet(cacheKey)
   if (cached) return cached
 
+  const focusedQ = buildFocusedQuery(q, 6)
+  const broaderQ = buildFocusedQuery(q, 4)
+  const keywords = extractKeywords(focusedQ)
   const searxLang = mapSearxLanguage(hl, gl)
-  const [generalResults, newsResults] = await withUpstreamSlot(() =>
+
+  // Para investigacion de noticias: primero cobertura de otros medios (Bing News RSS,
+  // Google News RSS y SearXNG News) con consulta enfocada, y luego web general
+  // estrictamente filtrada por relevancia (para fuentes primarias .gov / gremios).
+  const [bingNewsItems, gnewsRaw, searxNews, generalResults] = await withUpstreamSlot(() =>
     Promise.all([
-      querySearxng({ q, categories: "general", language: searxLang }),
-      querySearxng({ q, categories: "news", language: searxLang, timeRange: "month" }),
+      queryBingNewsRss({ q: focusedQ, hl, gl, bingInterval: "", limit: num }),
+      queryGoogleNewsRss({ q: focusedQ, hl, gl, gnewsWhen: "14d", limit: num }),
+      querySearxng({ q: focusedQ, categories: "news", language: searxLang, timeRange: "month" }),
+      querySearxng({ q: focusedQ, categories: "general", language: searxLang }),
     ])
   )
 
+  // Si la consulta de 6 palabras fue muy especifica para noticias, ampliamos a 4 palabras.
+  let extraBing = []
+  let extraGnews = []
+  if (bingNewsItems.length + gnewsRaw.length < 4 && broaderQ !== focusedQ) {
+    ;[extraBing, extraGnews] = await withUpstreamSlot(() =>
+      Promise.all([
+        queryBingNewsRss({ q: broaderQ, hl, gl, bingInterval: "", limit: 8 }),
+        queryGoogleNewsRss({ q: broaderQ, hl, gl, gnewsWhen: "14d", limit: 8 }),
+      ])
+    )
+  }
+
   const seen = new Set()
+  const seenTitles = new Set()
   const organic = []
-  for (const r of generalResults) {
-    const link = String(r.url || "").trim()
-    const title = stripTags(r.title || "")
-    if (!/^https?:\/\//i.test(link) || !title) continue
+  const topStories = []
+
+  const accept = (link, title, snippet, requireStrict = true) => {
+    if (!/^https?:\/\//i.test(link) || !title) return false
+    if (link.includes("news.google.com/rss/articles")) return false
     const canon = canonicalLink(link)
-    if (seen.has(canon)) continue
+    const fp = titleFingerprint(title)
+    if (seen.has(canon)) return false
+    if (fp && fp.length > 12 && seenTitles.has(fp)) return false
+    if (requireStrict && !matchesQuery(keywords, title, snippet, link)) return false
     seen.add(canon)
+    if (fp) seenTitles.add(fp)
+    return true
+  }
+
+  // 1. Bing News RSS (otros medios cubriendo el mismo hecho, URLs directas + snippet)
+  for (const b of [...bingNewsItems, ...extraBing]) {
+    if (!accept(b.link, b.title, b.snippet, true)) continue
     organic.push({
-      title,
-      link,
-      snippet: stripTags(r.content || ""),
-      date: normalizeDate(r.publishedDate || r.pubdate || "") || undefined,
+      title: b.title,
+      link: b.link,
+      snippet: b.snippet || "",
+      date: b.date || undefined,
     })
+    if (topStories.length < 5) {
+      topStories.push({
+        title: b.title,
+        link: b.link,
+        source: b.source || domainOf(b.link),
+        date: b.date || undefined,
+        imageUrl: b.imageUrl || undefined,
+      })
+    }
     if (organic.length >= num) break
   }
 
-  const topStories = []
-  for (const r of newsResults) {
+  // 2. SearXNG News (bing news / yahoo news)
+  for (const r of searxNews) {
+    if (organic.length >= num) break
     const link = String(r.url || "").trim()
     const title = stripTags(r.title || "")
-    if (!/^https?:\/\//i.test(link) || !title) continue
-    const canon = canonicalLink(link)
-    if (seen.has(canon)) continue
-    seen.add(canon)
-    topStories.push({
+    const snippet = stripTags(r.content || "")
+    if (!accept(link, title, snippet, true)) continue
+    organic.push({
       title,
       link,
-      source: r.source || domainOf(link),
+      snippet,
       date: normalizeDate(r.publishedDate || r.pubdate || "") || undefined,
-      imageUrl: r.img_src || r.thumbnail || undefined,
     })
-    if (topStories.length >= 4) break
   }
 
-  const out = { organic, topStories }
-  if (organic.length > 0 || topStories.length > 0) cacheSet(cacheKey, out, TTL_SEARCH_MS)
+  // 3. Google News RSS (resuelve URLs reales de medios que faltan)
+  const gnewsAll = [...gnewsRaw, ...extraGnews]
+  const remaining = Math.max(0, num - organic.length)
+  if (remaining > 0 && gnewsAll.length > 0) {
+    const candidates = gnewsAll
+      .filter((g) => {
+        const fp = titleFingerprint(g.title)
+        if (fp && fp.length > 12 && seenTitles.has(fp)) return false
+        return matchesQuery(keywords, g.title, g.snippet, "")
+      })
+      .slice(0, Math.min(remaining + 4, 10))
+
+    const resolved = await Promise.all(
+      candidates.map(async (g) => {
+        const realLink = await resolveGoogleNewsUrl(g.gnLink)
+        return { ...g, link: realLink }
+      })
+    )
+
+    for (const g of resolved) {
+      if (organic.length >= num) break
+      if (g.link.includes("news.google.com")) continue
+      if (!accept(g.link, g.title, g.snippet, false)) continue
+      organic.push({
+        title: g.title,
+        link: g.link,
+        snippet: g.snippet || "",
+        date: g.date || undefined,
+      })
+    }
+  }
+
+  // 4. SearXNG General (solo resultados que realmente coincidan con >=2 keywords:
+  //    sirve para fuentes primarias como DANE, MinAgricultura, Fedegan, gremios)
+  for (const r of generalResults) {
+    if (organic.length >= num) break
+    const link = String(r.url || "").trim()
+    const title = stripTags(r.title || "")
+    const snippet = stripTags(r.content || "")
+    if (!accept(link, title, snippet, true)) continue
+    organic.push({
+      title,
+      link,
+      snippet,
+      date: normalizeDate(r.publishedDate || r.pubdate || "") || undefined,
+    })
+  }
+
+  const out = { organic: organic.slice(0, num), topStories }
+  if (out.organic.length > 0 || out.topStories.length > 0) cacheSet(cacheKey, out, TTL_SEARCH_MS)
   return out
 }
 
