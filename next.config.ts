@@ -10,7 +10,11 @@ const nextConfig: NextConfig = {
   // Lo mismo con ffmpeg (las laminas animadas de precios): es un binario que se
   // ejecuta, no un modulo que se importa.
   outputFileTracingIncludes: {
-    "/api/**": ["./src/engine/render/fonts/**", "./node_modules/ffmpeg-static/ffmpeg"],
+    "/api/**": [
+      "./src/engine/render/fonts/**",
+      "./src/engine/precios/assets/**",
+      "./node_modules/ffmpeg-static/ffmpeg",
+    ],
   },
   serverExternalPackages: ["ffmpeg-static"],
 };

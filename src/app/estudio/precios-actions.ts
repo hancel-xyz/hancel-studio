@@ -4,6 +4,7 @@ import { after } from "next/server"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 
+import { FORMATOS_PORTADA, type FormatoPortada } from "@/engine/precios/laminas"
 import { guardarAjustesPrecios } from "@/engine/precios/pipeline"
 import { supabaseAdmin } from "@/engine/supabase-admin"
 import { cuentaActual } from "@/lib/accounts"
@@ -55,6 +56,24 @@ export async function guardarHoraPrecios(hora: string): Promise<Resultado> {
     await guardarAjustesPrecios(cuenta.id, { hora: a })
     revalidatePath("/")
     return { ok: true, aviso: `Guardado: la primera central sale a las ${a} y las demás cada 20 minutos.` }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export async function guardarFormatoPortadaPrecios(formatoPortada: FormatoPortada): Promise<Resultado> {
+  if (!(FORMATOS_PORTADA as readonly string[]).includes(formatoPortada)) return { ok: false, error: "Formato de portada desconocido." }
+  try {
+    const cuenta = await cuentaActual()
+    await guardarAjustesPrecios(cuenta.id, { formatoPortada })
+    revalidatePath("/")
+    return {
+      ok: true,
+      aviso:
+        formatoPortada === "noticias"
+          ? "Guardado: la portada de precios usará el estilo noticias (las demás láminas siguen igual)."
+          : "Guardado: la portada de precios usará el estilo minimalista anterior.",
+    }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }

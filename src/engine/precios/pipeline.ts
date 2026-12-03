@@ -2,7 +2,7 @@ import { dayIn, partsIn } from "../schedule"
 import { supabaseAdmin } from "../supabase-admin"
 import { comentarFacebook, publicarFacebook, publicarInstagram } from "../publish/meta"
 import { subirCarrusel, subirImagenSuelta } from "../render/storage"
-import { dibujarCarrusel, type DatosLaminas } from "./laminas"
+import { dibujarCarrusel, FORMATOS_PORTADA, type DatosLaminas, type FormatoPortada } from "./laminas"
 import { sandiaConfigurada, traerLista, type ListaPrecios, type Periodo } from "./sandia"
 import { comentarioFacebook, diasEntre, dominioDe, textoDelPost } from "./textos"
 
@@ -45,9 +45,11 @@ export type AjustesPrecios = {
   desde: string | null
   /** Slugs de las centrales que salen, en orden. */
   centrales: string[]
+  /** Formato de la primera lamina (portada): estilo noticias o minimalista. */
+  formatoPortada: FormatoPortada
 }
 
-const POR_DEFECTO: AjustesPrecios = { activo: false, hora: "13:00", link: "https://usesandia.com", redes: ["instagram", "facebook"], desde: null, centrales: ["corabastos"] }
+const POR_DEFECTO: AjustesPrecios = { activo: false, hora: "13:00", link: "https://usesandia.com", redes: ["instagram", "facebook"], desde: null, centrales: ["corabastos"], formatoPortada: "noticias" }
 const ZONA = "America/Bogota"
 /** En la tabla, de cuando habia un carrusel de los que subieron y otro de los que bajaron. */
 const DIRECCION = "todos"
@@ -55,10 +57,18 @@ const DIRECCION = "todos"
 const VENCE_MS = 6 * 3_600_000
 const MAX_INTENTOS = 3
 
+const formatoValido = (v: unknown): FormatoPortada =>
+  typeof v === "string" && (FORMATOS_PORTADA as readonly string[]).includes(v) ? (v as FormatoPortada) : POR_DEFECTO.formatoPortada
+
 export async function ajustesPrecios(accountId: string): Promise<AjustesPrecios> {
-  const { data } = await supabaseAdmin().from("precios_ajustes").select("*").eq("account_id", accountId).maybeSingle()
+  const sb = supabaseAdmin()
+  const [{ data }, { data: cfg }] = await Promise.all([
+    sb.from("precios_ajustes").select("*").eq("account_id", accountId).maybeSingle(),
+    sb.from("generation_config").select("carousel").eq("account_id", accountId).maybeSingle(),
+  ])
   const d = data as { activo: boolean; hora_bajaron: string; link: string | null; redes: string[]; activo_desde: string | null; centrales: string[] | null } | null
-  if (!d) return POR_DEFECTO
+  const formatoPortada = formatoValido(((cfg as { carousel?: { preciosPortada?: unknown } } | null)?.carousel)?.preciosPortada)
+  if (!d) return { ...POR_DEFECTO, formatoPortada }
   const centrales = (d.centrales ?? []).filter(Boolean)
   return {
     activo: d.activo,
@@ -67,18 +77,50 @@ export async function ajustesPrecios(accountId: string): Promise<AjustesPrecios>
     redes: (d.redes ?? []).filter((r): r is "instagram" | "facebook" => r === "instagram" || r === "facebook"),
     desde: d.activo_desde ?? null,
     centrales: centrales.length ? centrales : POR_DEFECTO.centrales,
+    formatoPortada,
   }
 }
 
 export async function guardarAjustesPrecios(accountId: string, a: Partial<AjustesPrecios>): Promise<void> {
-  const fila: Record<string, unknown> = { account_id: accountId, updated_at: new Date().toISOString() }
-  if (a.activo !== undefined) fila.activo = a.activo
-  if (a.hora) fila.hora_bajaron = a.hora
-  if (a.link) fila.link = a.link
-  if (a.redes) fila.redes = a.redes
-  if (a.centrales) fila.centrales = a.centrales
-  const { error } = await supabaseAdmin().from("precios_ajustes").upsert(fila, { onConflict: "account_id" })
-  if (error) throw new Error(`No se pudieron guardar los ajustes de precios: ${error.message}`)
+  const sb = supabaseAdmin()
+  const ahora = new Date().toISOString()
+
+  if (a.formatoPortada) {
+    const { data: previa } = await sb.from("generation_config").select("carousel").eq("account_id", accountId).maybeSingle()
+    const anterior = ((previa as { carousel?: Record<string, unknown> } | null)?.carousel ?? {}) as Record<string, unknown>
+    const { error } = await sb
+      .from("generation_config")
+      .update({ carousel: { ...anterior, preciosPortada: a.formatoPortada }, updated_at: ahora })
+      .eq("account_id", accountId)
+    if (error) throw new Error(`No se pudo guardar el formato de portada: ${error.message}`)
+  }
+
+  const fila: Record<string, unknown> = { account_id: accountId, updated_at: ahora }
+  let hayPrecios = false
+  if (a.activo !== undefined) {
+    fila.activo = a.activo
+    hayPrecios = true
+  }
+  if (a.hora) {
+    fila.hora_bajaron = a.hora
+    hayPrecios = true
+  }
+  if (a.link) {
+    fila.link = a.link
+    hayPrecios = true
+  }
+  if (a.redes) {
+    fila.redes = a.redes
+    hayPrecios = true
+  }
+  if (a.centrales) {
+    fila.centrales = a.centrales
+    hayPrecios = true
+  }
+  if (hayPrecios) {
+    const { error } = await sb.from("precios_ajustes").upsert(fila, { onConflict: "account_id" })
+    if (error) throw new Error(`No se pudieron guardar los ajustes de precios: ${error.message}`)
+  }
 }
 
 // ------------------------------------------------------------------ fechas
@@ -121,18 +163,22 @@ async function reducida(url: string | null, lado: number): Promise<string | null
   }
 }
 
-/** El logo para fondo claro (el oscuro); si la cuenta solo tiene uno, ese. */
-async function logoOscuro(accountId: string): Promise<string | null> {
+/** Los dos logos de la cuenta (oscuro para fondo claro y claro para la portada estilo noticias). */
+async function logosCuenta(accountId: string): Promise<{ oscuro: string | null; claro: string | null }> {
   const { data } = await supabaseAdmin().from("generation_config").select("carousel").eq("account_id", accountId).maybeSingle()
   const logos = ((data as { carousel?: { logos?: { claro?: string | null; oscuro?: string | null } } } | null)?.carousel?.logos) ?? {}
-  return reducida(logos.oscuro ?? logos.claro ?? null, 640)
+  const [oscuro, claro] = await Promise.all([
+    reducida(logos.oscuro ?? logos.claro ?? null, 640),
+    reducida(logos.claro ?? logos.oscuro ?? null, 640),
+  ])
+  return { oscuro, claro }
 }
 
-/** Lo que necesitan las laminas: la lista, el logo y la foto de cada producto. */
-async function datosLaminas(accountId: string, lista: ListaPrecios, link: string): Promise<DatosLaminas> {
-  const [logo, ...fotos] = await Promise.all([logoOscuro(accountId), ...lista.productos.map((p) => reducida(p.imagen, 300))])
+/** Lo que necesitan las laminas: la lista, los logos, el formato y la foto de cada producto. */
+async function datosLaminas(accountId: string, lista: ListaPrecios, link: string, formatoPortada: FormatoPortada): Promise<DatosLaminas> {
+  const [logos, ...fotos] = await Promise.all([logosCuenta(accountId), ...lista.productos.map((p) => reducida(p.imagen, 300))])
   const imagenes = Object.fromEntries(lista.productos.map((p, i) => [p.producto, fotos[i]]))
-  return { lista, logo, imagenes, dominio: dominioDe(link) }
+  return { lista, logo: logos.oscuro, logoClaro: logos.claro, formatoPortada, imagenes, dominio: dominioDe(link) }
 }
 
 /** Minutos entre una central y la siguiente. */
@@ -177,7 +223,7 @@ export async function armarCarrusel(accountId: string, lista: ListaPrecios, prog
     .maybeSingle()
   if ((previa as { etapa: string } | null)?.etapa === "publicado") throw new Error("Ese carrusel ya se publicó.")
 
-  const dibujo = await dibujarCarrusel(await datosLaminas(accountId, lista, a.link))
+  const dibujo = await dibujarCarrusel(await datosLaminas(accountId, lista, a.link, a.formatoPortada))
   const clave = claveDe(accountId, { ...lista, central: lista.central.slug })
   const urls = await subirCarrusel(clave, [...dibujo.comunes, dibujo.cierreInstagram])
   const cierreFb = await subirImagenSuelta(clave, "cierre-facebook", dibujo.cierreFacebook)

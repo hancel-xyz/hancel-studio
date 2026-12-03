@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises"
+import path from "node:path"
 import { ImageResponse } from "next/og"
 
 import { cargarFuente } from "../render/fonts"
 import { ALTO, ANCHO } from "../render/theme"
 import type { ListaPrecios, PrecioProducto } from "./sandia"
-import { FUENTE, fechaEtiqueta, nombreCentral, pesos, porcentajeAbs, titular } from "./textos"
+import { FUENTE, fechaEtiqueta, nombreCentral, pesos, porcentajeAbs, rangoSemana, titular } from "./textos"
 
 /**
  * Las laminas de los carruseles de precios de una central.
@@ -40,20 +42,63 @@ const LINEA = "#E8E8E8"
 const VERDE = "#15A04A"
 const ROJO = "#DB3A2E"
 
+/** Paleta de la portada estilo noticias (Impacto). */
+const NOTI = {
+  fondo: "#0B0B0B",
+  acento: "#2BB673",
+  sube: "#34D387",
+  baja: "#FF5A4F",
+  suave: "#CFCFCF",
+  gris: "#9A9A9A",
+  titulo: "Oswald",
+} as const
+
 const SANS = "Inter"
 const MONO = "JetBrains Mono"
 const M = 72
 
 export type Red = "instagram" | "facebook"
 
+/**
+ * Formatos de la primera lamina (portada). Las laminas de lista y el cierre
+ * son identicos en los dos formatos.
+ *
+ *   minimalista  portada blanca original con tipografia grotesca.
+ *   noticias     portada estilo noticias (Impacto): foto fija de mercado con
+ *                degradado, sello blanco, titular con central y ciudad, y
+ *                pizarra inferior con los que mas subieron y bajaron.
+ */
+export const FORMATOS_PORTADA = ["noticias", "minimalista"] as const
+export type FormatoPortada = (typeof FORMATOS_PORTADA)[number]
+
 export type DatosLaminas = {
   lista: ListaPrecios
   /** Logo oscuro de la cuenta (para fondo claro), ya descargado (data URI). */
   logo: string | null
+  /** Logo claro/blanco de la cuenta (para portada oscura estilo noticias). */
+  logoClaro?: string | null
+  /** Formato de la portada; las demas laminas no cambian. */
+  formatoPortada?: FormatoPortada
+  /** Fondo de la portada estilo noticias; si falta, se carga el fijo del disco. */
+  fondoPortada?: string | null
   /** Imagen de cada producto, ya reducida (data URI), por slug. */
   imagenes: Record<string, string | null>
   /** El portal de precios, sin protocolo: "usesandia.com". */
   dominio: string
+}
+
+let fondoPortadaCache: string | null = null
+
+async function cargarFondoPortada(): Promise<string | null> {
+  if (fondoPortadaCache) return fondoPortadaCache
+  try {
+    const ruta = path.join(process.cwd(), "src", "engine", "precios", "assets", "fondo-portada.jpg")
+    const bytes = await readFile(ruta)
+    fondoPortadaCache = `data:image/jpeg;base64,${bytes.toString("base64")}`
+    return fondoPortadaCache
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -217,6 +262,216 @@ function Movidos({ titulo, productos, imagenes, ancho }: { titulo: string; produ
   )
 }
 
+// --------------------------------------------------------- portada noticias
+
+function tamanoTitularNoticias(t: string): number {
+  if (t.length <= 32) return 80
+  if (t.length <= 40) return 72
+  if (t.length <= 46) return 64
+  return 58
+}
+
+function FilaNoticia({ p, src, borde }: { p: PrecioProducto; src: string | null | undefined; borde: boolean }) {
+  const sube = (p.porcentaje ?? 0) >= 0
+  const color = p.porcentaje === null ? NOTI.gris : sube ? NOTI.sube : NOTI.baja
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        height: 98,
+        borderBottom: borde ? "1px solid rgba(255,255,255,0.14)" : "none",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          width: 66,
+          height: 66,
+          borderRadius: 14,
+          background: "rgba(255,255,255,0.94)",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 5,
+          flexShrink: 0,
+        }}
+      >
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt="" width={56} height={56} style={{ width: 56, height: 56, objectFit: "contain" }} />
+        ) : (
+          <div style={{ display: "flex", fontFamily: SANS, fontWeight: 700, fontSize: 26, color: "#444" }}>{p.nombre.slice(0, 1)}</div>
+        )}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", marginLeft: 14, flex: 1 }}>
+        <div style={{ display: "flex", fontFamily: SANS, fontWeight: 600, fontSize: p.nombre.length > 16 ? 21 : 23, color: BLANCO, lineHeight: 1.15 }}>
+          {p.nombre}
+        </div>
+        <div style={{ display: "flex", marginTop: 4, fontFamily: SANS, fontSize: 20, color: NOTI.suave }}>{`${pesos(p.precio)} /kg`}</div>
+      </div>
+      {p.porcentaje === null ? (
+        <div style={{ display: "flex", fontFamily: SANS, fontSize: 21, color: NOTI.gris }}>—</div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", fontFamily: SANS, fontWeight: 700, fontSize: 22, color, flexShrink: 0, marginLeft: 10 }}>
+          <div style={{ display: "flex", marginRight: 7 }}>
+            <Triangulo sube={sube} lado={12} color={color} />
+          </div>
+          {porcentajeAbs(p.porcentaje)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ColumnaNoticias({
+  titulo,
+  productos,
+  imagenes,
+  ancho,
+}: {
+  titulo: string
+  productos: PrecioProducto[]
+  imagenes: Record<string, string | null>
+  ancho: number
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", width: ancho }}>
+      <div style={{ display: "flex", alignItems: "center", paddingBottom: 8 }}>
+        <div style={{ display: "flex", fontFamily: NOTI.titulo, fontSize: 22, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", color: BLANCO }}>
+          {titulo}
+        </div>
+      </div>
+      {productos.length === 0 ? (
+        <div style={{ display: "flex", paddingTop: 18, fontFamily: SANS, fontSize: 21, color: NOTI.gris }}>Ninguno hoy</div>
+      ) : (
+        productos.map((p, idx) => <FilaNoticia key={p.producto} p={p} src={imagenes[p.producto]} borde={idx < productos.length - 1} />)
+      )}
+    </div>
+  )
+}
+
+/**
+ * Portada estilo noticias (Impacto): foto fija de mercado a sangre completa
+ * con degradado oscuro, logo blanco, barra verde, titular con central y
+ * ciudad, y tabla limpia de los que mas subieron y bajaron. Las laminas de
+ * lista y el cierre siguen iguales.
+ */
+function PortadaNoticias({ d, total, fondo }: { d: DatosLaminas; total: number; fondo: string | null }) {
+  const l = d.lista
+  const c = nombreCentral(l.central)
+  const hoy = l.periodo === "dia"
+  const etiqueta = hoy ? `${l.central.ciudad} · ${fechaEtiqueta(l.referencia)}` : `${l.central.ciudad} · ${rangoSemana(l)}`
+  const tituloTexto = `${titular(l)} en ${c.titulo}, ${l.central.ciudad}`.toUpperCase()
+  const logo = d.logoClaro ?? d.logo ?? null
+  const colW = (ANCHO - 120 - 44) / 2
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", position: "relative", width: ANCHO, height: ALTO, background: NOTI.fondo, color: BLANCO, fontFamily: SANS, overflow: "hidden" }}>
+      {fondo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={fondo} alt="" width={ANCHO} height={ALTO} style={{ position: "absolute", top: 0, left: 0, width: ANCHO, height: ALTO, objectFit: "cover" }} />
+      ) : null}
+      <div
+        style={{
+          display: "flex",
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: ANCHO,
+          height: ALTO,
+          backgroundImage:
+            "linear-gradient(180deg, rgba(0,0,0,0.56) 0%, rgba(0,0,0,0.06) 22%, rgba(0,0,0,0.18) 36%, rgba(11,11,11,0.88) 54%, rgba(11,11,11,0.98) 74%, #0B0B0B 100%)",
+        }}
+      />
+
+      <div
+        style={{
+          display: "flex",
+          position: "absolute",
+          top: 54,
+          left: 60,
+          fontFamily: MONO,
+          fontSize: 18,
+          letterSpacing: 1.5,
+          color: "rgba(255,255,255,0.85)",
+          textTransform: "uppercase",
+        }}
+      >
+        PRECIOS MAYORISTAS · POR KILO COP
+      </div>
+      <div
+        style={{
+          display: "flex",
+          position: "absolute",
+          top: 52,
+          right: 60,
+          fontFamily: NOTI.titulo,
+          fontSize: 28,
+          fontWeight: 500,
+          letterSpacing: 2,
+          color: BLANCO,
+        }}
+      >
+        {`01 / ${String(total).padStart(2, "0")}`}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: "auto", padding: "0 60px 44px" }}>
+        {logo ? (
+          <div style={{ display: "flex", width: 212, height: 92, alignItems: "center", justifyContent: "center" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={logo} alt="" width={212} height={101} style={{ width: 212, height: 101, objectFit: "contain" }} />
+          </div>
+        ) : (
+          <div style={{ display: "flex", fontFamily: SANS, fontWeight: 700, fontSize: 42, letterSpacing: 2, color: BLANCO }}>ÍNDICE AGRO</div>
+        )}
+        <div style={{ display: "flex", marginTop: 22, fontFamily: NOTI.titulo, fontSize: 26, fontWeight: 500, letterSpacing: 5, textTransform: "uppercase", color: NOTI.acento }}>
+          {etiqueta}
+        </div>
+        <div style={{ display: "flex", width: 420, height: 7, background: NOTI.acento, marginTop: 18, marginBottom: 22 }} />
+        <div
+          style={{
+            display: "flex",
+            textAlign: "center",
+            justifyContent: "center",
+            fontFamily: NOTI.titulo,
+            fontWeight: 700,
+            fontSize: tamanoTitularNoticias(tituloTexto),
+            lineHeight: 1.06,
+            letterSpacing: 0.5,
+            padding: "0 16px",
+          }}
+        >
+          {tituloTexto}
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", width: ANCHO - 120, marginTop: 42 }}>
+          <ColumnaNoticias titulo="Más subieron" productos={l.subieron} imagenes={d.imagenes} ancho={colW} />
+          <ColumnaNoticias titulo="Más bajaron" productos={l.bajaron} imagenes={d.imagenes} ancho={colW} />
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            width: ANCHO - 120,
+            marginTop: 22,
+            paddingTop: 16,
+            borderTop: "1px solid rgba(255,255,255,0.12)",
+          }}
+        >
+          <div style={{ display: "flex", fontFamily: MONO, fontSize: 17, letterSpacing: 1, color: NOTI.gris, textTransform: "uppercase" }}>
+            {`Fuente: ${FUENTE} · ${l.productos.length} productos`}
+          </div>
+          <div style={{ display: "flex", fontFamily: NOTI.titulo, fontSize: 22, fontWeight: 500, letterSpacing: 2, color: BLANCO, textTransform: "uppercase" }}>
+            DESLIZA PARA VER TODOS →
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // -------------------------------------------------------------------- lista
 
 function Lista({ d, grupo, n, total }: { d: DatosLaminas; grupo: PrecioProducto[]; n: number; total: number }) {
@@ -301,10 +556,25 @@ function Cierre({ d, total, red }: { d: DatosLaminas; total: number; red: Red })
 
 // ------------------------------------------------------------------- render
 
-async function dibujar(vista: React.ReactElement): Promise<Buffer> {
-  const fuentes = [...(await cargarFuente("Inter")), ...(await cargarFuente("JetBrainsMono"))]
+async function dibujar(vista: React.ReactElement, conOswald = false): Promise<Buffer> {
+  const fuentes = [
+    ...(await cargarFuente("Inter")),
+    ...(await cargarFuente("JetBrainsMono")),
+    ...(conOswald ? await cargarFuente("Oswald") : []),
+  ]
   const r = new ImageResponse(vista, { width: ANCHO, height: ALTO, fonts: fuentes })
   return Buffer.from(await r.arrayBuffer())
+}
+
+/** Dibuja solo la primera lamina (portada), segun el formato elegido. */
+export async function dibujarPortada(d: DatosLaminas, total?: number): Promise<Buffer> {
+  const nTotal = total ?? totalLaminas(d.lista)
+  const formato = d.formatoPortada ?? "noticias"
+  if (formato === "minimalista") {
+    return dibujar(<Portada d={d} total={nTotal} />)
+  }
+  const fondo = d.fondoPortada ?? (await cargarFondoPortada())
+  return dibujar(<PortadaNoticias d={d} total={nTotal} fondo={fondo} />, true)
 }
 
 /**
@@ -315,7 +585,7 @@ async function dibujar(vista: React.ReactElement): Promise<Buffer> {
 export async function dibujarCarrusel(d: DatosLaminas): Promise<{ comunes: Buffer[]; cierreInstagram: Buffer; cierreFacebook: Buffer }> {
   const grupos = repartir(d.lista.productos)
   const total = grupos.length + 2
-  const comunes: Buffer[] = [await dibujar(<Portada d={d} total={total} />)]
+  const comunes: Buffer[] = [await dibujarPortada(d, total)]
   for (const [i, g] of grupos.entries()) comunes.push(await dibujar(<Lista d={d} grupo={g} n={i + 2} total={total} />))
   return {
     comunes,

@@ -7,6 +7,7 @@ import {
   armarPreciosAhora,
   descartarPrecio,
   guardarActivoPrecios,
+  guardarFormatoPortadaPrecios,
   guardarHoraPrecios,
   publicarPrecioAhora,
   recuperarPrecio,
@@ -148,6 +149,30 @@ function Ajustes({ datos, pending, correr }: { datos: Datos; pending: boolean; c
               Guardar hora
             </Button>
           ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground">Portada</span>
+          <div className="inline-flex rounded-md border p-0.5">
+            {(
+              [
+                { id: "noticias", label: "Estilo noticias" },
+                { id: "minimalista", label: "Minimalista" },
+              ] as const
+            ).map((opt) => (
+              <Button
+                key={opt.id}
+                size="sm"
+                variant={datos.ajustes.formatoPortada === opt.id ? "default" : "ghost"}
+                className="h-7 px-2.5 text-xs"
+                disabled={pending}
+                onClick={() => {
+                  if (datos.ajustes.formatoPortada !== opt.id) correr(() => guardarFormatoPortadaPrecios(opt.id))
+                }}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={pending} onClick={() => correr(() => armarPreciosAhora("dia"))}>
