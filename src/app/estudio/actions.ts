@@ -19,7 +19,7 @@ import type { ContentAngle, ContentPiece, Red, Variables } from "@/engine/conten
 import { parseVariables, validateVariables } from "@/engine/content/variables"
 import { disconnectLinkedin } from "@/engine/publish/linkedin"
 import { publicarConHermanas, REDES_CARRUSEL } from "@/engine/publish/publish-piece"
-import { FUENTES, PALETAS, PLANTILLAS } from "@/engine/render/theme"
+import { FORMATOS_PUBLICACION, FUENTES, LINKS_FACEBOOK, PALETAS, PLANTILLAS } from "@/engine/render/theme"
 import { supabaseAdmin } from "@/engine/supabase-admin"
 import type { RawNews } from "@/lib/types"
 
@@ -638,6 +638,10 @@ export async function updateCarouselStyle(form: FormData): Promise<ActionResult>
   const marca = text(form, "marca").slice(0, 40)
   const plantillaPedida = text(form, "plantilla")
   if (plantillaPedida && !(PLANTILLAS as readonly string[]).includes(plantillaPedida)) return { ok: false, error: "Ese estilo no existe." }
+  const formatoPedido = text(form, "formato")
+  if (formatoPedido && !(FORMATOS_PUBLICACION as readonly string[]).includes(formatoPedido)) return { ok: false, error: "Ese formato no existe." }
+  const linkFbPedido = text(form, "linkFacebook")
+  if (linkFbPedido && !(LINKS_FACEBOOK as readonly string[]).includes(linkFbPedido)) return { ok: false, error: "Esa opcion de link no existe." }
 
   try {
     const accountId = await idDeCuentaActual()
@@ -650,17 +654,28 @@ export async function updateCarouselStyle(form: FormData): Promise<ActionResult>
       .select("carousel")
       .eq("account_id", accountId)
       .maybeSingle()
-    const anterior = ((previa as { carousel?: { logos?: unknown; plantilla?: string } } | null)?.carousel ?? {}) as { logos?: unknown; plantilla?: string }
+    const anterior = ((previa as { carousel?: { logos?: unknown; plantilla?: string; formato?: string; linkFacebook?: string; preciosPortada?: string } } | null)?.carousel ?? {}) as {
+      logos?: unknown
+      plantilla?: string
+      formato?: string
+      linkFacebook?: string
+      preciosPortada?: string
+    }
     const logos = anterior.logos ?? {}
     // El estilo tambien se arrastra si el formulario no lo trae: antes guardar
     // el aspecto borraba la plantilla (Plogy volvia a la clasica).
     const plantilla = plantillaPedida || anterior.plantilla || "clasica"
+    const formato = formatoPedido || anterior.formato || "carrusel"
+    const linkFacebook = linkFbPedido || anterior.linkFacebook || "comentario"
 
     const { error } = await supabaseAdmin()
       .from("generation_config")
       .update({
         carousel: {
           plantilla,
+          formato,
+          linkFacebook,
+          ...(anterior.preciosPortada ? { preciosPortada: anterior.preciosPortada } : {}),
           paleta,
           fuente,
           marca,
@@ -680,6 +695,7 @@ export async function updateCarouselStyle(form: FormData): Promise<ActionResult>
 
     if (error) throw new Error(error.message)
     refresh()
+    revalidatePath("/agentes", "layout")
     return { ok: true }
   } catch (error) {
     return fail(error, "No se pudo guardar el aspecto.")
@@ -918,8 +934,16 @@ async function facebookDesdeCarruselExistente(angleId: string): Promise<boolean>
 
   const { parseInstagramResponse } = await import("@/engine/render/carousel")
   const { armarPublicacionFacebook } = await import("@/engine/render/facebook")
+  const { estiloDesdeConfig } = await import("@/engine/render/theme")
+  const { data: cfgCuenta } = await supabase
+    .from("generation_config")
+    .select("carousel")
+    .eq("account_id", accountId)
+    .maybeSingle()
+  const estiloCuenta = estiloDesdeConfig((cfgCuenta as { carousel?: unknown } | null)?.carousel)
   const { caption, hashtags, slides } = parseInstagramResponse(
-    (job as { respuesta: unknown }).respuesta
+    (job as { respuesta: unknown }).respuesta,
+    { permitirUnaLamina: estiloCuenta.formato === "imagen_unica" }
   )
 
   // Facebook necesita su portada, sin numeracion ni "desliza": publica una sola
@@ -933,18 +957,12 @@ async function facebookDesdeCarruselExistente(angleId: string): Promise<boolean>
     const { generarCarrusel, nichosConocidos, noticiaDelAngulo } = await import(
       "@/engine/render/carousel"
     )
-    const { estiloDesdeConfig } = await import("@/engine/render/theme")
-    const { data: cfg } = await supabase
-      .from("generation_config")
-      .select("carousel")
-      .eq("account_id", accountId)
-      .maybeSingle()
 
     const rehecho = await generarCarrusel(
       pieza.job_instagram_id,
       (job as { respuesta: unknown }).respuesta,
       await noticiaDelAngulo(angleId),
-      estiloDesdeConfig((cfg as { carousel?: unknown } | null)?.carousel),
+      estiloCuenta,
       await nichosConocidos(accountId),
       true
     )
@@ -970,7 +988,13 @@ async function facebookDesdeCarruselExistente(angleId: string): Promise<boolean>
     raw_news_id: pieza.raw_news_id,
     job_instagram_id: pieza.job_instagram_id,
     network: "facebook",
-    payload: armarPublicacionFacebook({ slides, caption, hashtags, portada }),
+    payload: armarPublicacionFacebook({
+      slides,
+      caption,
+      hashtags,
+      portada,
+      soloCaption: estiloCuenta.formato === "imagen_unica",
+    }),
     status: "generated",
     variables_usadas: ((job as { input?: { variables?: unknown } }).input?.variables ?? null) as Variables | null,
     generated_at: new Date().toISOString(),

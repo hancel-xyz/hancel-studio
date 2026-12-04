@@ -1,6 +1,8 @@
 import { ANALISIS_SYSTEM } from "../content/analisis"
-import { ANGULO_SYSTEM, INSTAGRAM_SYSTEM, LINKEDIN_SYSTEM } from "../content/agentes"
+import { ANGULO_SYSTEM, INSTAGRAM_IMAGEN_UNICA_SYSTEM, INSTAGRAM_SYSTEM, LINKEDIN_SYSTEM } from "../content/agentes"
 import { REDACCION_SYSTEM } from "../redaccion/agente"
+import { estiloDesdeConfig } from "../render/theme"
+import { supabaseAdmin } from "../supabase-admin"
 import { ajustesDe, type Agente } from "./settings"
 
 /**
@@ -33,9 +35,27 @@ export function tienePrompt(agent: Agente): agent is AgenteConPrompt {
   return (AGENTES_CON_PROMPT as readonly string[]).includes(agent)
 }
 
+/**
+ * El prompt de fabrica para una cuenta. En Instagram cambia segun si la cuenta
+ * esta en modo carrusel o en modo de una sola imagen.
+ */
+export async function promptDeFabrica(accountId: string, agent: AgenteConPrompt): Promise<string> {
+  if (agent === "instagram") {
+    const { data } = await supabaseAdmin()
+      .from("generation_config")
+      .select("carousel")
+      .eq("account_id", accountId)
+      .maybeSingle()
+    if (estiloDesdeConfig((data as { carousel?: unknown } | null)?.carousel).formato === "imagen_unica") {
+      return INSTAGRAM_IMAGEN_UNICA_SYSTEM
+    }
+  }
+  return PROMPT_DE_FABRICA[agent]
+}
+
 /** El prompt que se va a usar: el editado si lo hay, si no el de fabrica. */
 export async function promptDe(accountId: string, agent: AgenteConPrompt): Promise<string> {
   const ajustes = await ajustesDe(accountId, agent)
   const editado = ajustes.prompt?.trim()
-  return editado && editado.length > 0 ? editado : PROMPT_DE_FABRICA[agent]
+  return editado && editado.length > 0 ? editado : promptDeFabrica(accountId, agent)
 }

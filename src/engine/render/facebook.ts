@@ -22,8 +22,38 @@ export function armarPublicacionFacebook(opciones: {
   caption: string
   hashtags: string[]
   portada: string
+  /** Si la cuenta publica una sola imagen con descripcion corta, usa directo el caption. */
+  soloCaption?: boolean
 }): PiecePayload & { image: string } {
-  const { slides, caption, hashtags, portada } = opciones
+  const { slides, caption, hashtags, portada, soloCaption } = opciones
+
+  // Cada lamina de texto es un parrafo con su titulo delante. El titulo va en
+  // su propia linea y no en negrita porque Facebook no tiene formato: lo que
+  // separa las ideas es el espacio en blanco.
+  const parrafos = soloCaption
+    ? []
+    : slides
+        .filter((slide): slide is Extract<Slide, { type: "text" }> => slide.type === "text")
+        .map((slide) => {
+          const titulo = slide.title?.trim()
+          const cuerpo = slide.body?.trim()
+          return [titulo, cuerpo].filter((parte) => parte && parte.length > 0).join("\n")
+        })
+        .filter((parrafo) => parrafo.length > 0)
+
+  // En modo de una sola imagen (sin laminas de texto), el caption ya abre con
+  // su propio gancho y la imagen ya lleva el titular: repetir `hook` arriba
+  // duplicaria el encabezado.
+  if (parrafos.length === 0) {
+    return {
+      hook: null,
+      body: caption.trim(),
+      hashtags,
+      cta: null,
+      notas: null,
+      image: portada,
+    }
+  }
 
   const hook =
     slides
@@ -31,27 +61,9 @@ export function armarPublicacionFacebook(opciones: {
       .find((texto) => texto && texto.trim().length > 0)
       ?.trim() ?? null
 
-  // Cada lamina de texto es un parrafo con su titulo delante. El titulo va en
-  // su propia linea y no en negrita porque Facebook no tiene formato: lo que
-  // separa las ideas es el espacio en blanco.
-  const parrafos = slides
-    .filter((slide): slide is Extract<Slide, { type: "text" }> => slide.type === "text")
-    .map((slide) => {
-      const titulo = slide.title?.trim()
-      const cuerpo = slide.body?.trim()
-      return [titulo, cuerpo].filter((parte) => parte && parte.length > 0).join("\n")
-    })
-    .filter((parrafo) => parrafo.length > 0)
-
-  // El caption de Instagram no entra. Es un resumen del carrusel con su
-  // invitacion a comentar, y las laminas ya cuentan eso mismo entero y con mas
-  // detalle: ponerlo debajo era leer la misma historia dos veces seguidas. Si no
-  // hubiera laminas de texto —no deberia pasar— se usa como unico cuerpo.
-  const body = parrafos.length > 0 ? parrafos.join("\n\n") : caption.trim()
-
   return {
     hook,
-    body,
+    body: parrafos.join("\n\n"),
     hashtags,
     cta: null,
     notas: null,

@@ -632,11 +632,12 @@ export async function runContentTick(
       // Un trabajo viejo no trae destinos: era solo Instagram.
       const destinos = job.input?.destinos ?? ["instagram"]
 
+      const estiloCuenta = estiloDesdeConfig(configCuenta.carousel)
       const carrusel = await generarCarrusel(
         job.id,
         job.respuesta,
         news,
-        estiloDesdeConfig(configCuenta.carousel),
+        estiloCuenta,
         await nichosDe(job.account_id),
         destinos.includes("facebook")
       )
@@ -666,11 +667,11 @@ export async function runContentTick(
         .eq("id", job.content_angle_id)
 
       // Facebook sale del mismo guion: la portada como imagen y el texto de las
-      // laminas como descripcion. Las imagenes ya estan dibujadas y subidas
-      // aunque Instagram no fuera destino; a Facebook solo le hace falta la
-      // primera.
+      // laminas (o la descripcion corta en modo imagen unica) como descripcion.
       if (destinos.includes("facebook") && (carrusel.portadaFacebook ?? carrusel.images[0])) {
-        const { caption, hashtags, slides } = parseInstagramResponse(job.respuesta)
+        const { caption, hashtags, slides } = parseInstagramResponse(job.respuesta, {
+          permitirUnaLamina: estiloCuenta.formato === "imagen_unica",
+        })
         const { error: errorFacebook } = await supabase.from("content_pieces").insert({
           account_id: job.account_id,
           content_angle_id: job.content_angle_id,
@@ -682,6 +683,7 @@ export async function runContentTick(
             caption,
             hashtags,
             portada: carrusel.portadaFacebook ?? carrusel.images[0],
+            soloCaption: estiloCuenta.formato === "imagen_unica",
           }),
           status: "generated",
           variables_usadas: (job.input?.variables ?? null) as Variables | null,

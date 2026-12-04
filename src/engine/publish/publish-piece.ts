@@ -225,8 +225,16 @@ async function publicarEnLinkedin(piece: ContentPiece): Promise<PublishResult> {
   return resultado.ok ? { ...resultado, imageUrn: tarjeta.imagen.urn } : resultado
 }
 
+function dominioDe(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "")
+  } catch {
+    return null
+  }
+}
+
 /**
- * Instagram: el carrusel entero, con la conexion de Instagram de la empresa.
+ * Instagram: el carrusel (o imagen unica), con la conexion de Instagram de la empresa.
  * Las imagenes ya viven en URLs publicas del storage.
  */
 async function publicarCarrusel(piece: ContentPiece): Promise<PublishResult> {
@@ -244,7 +252,13 @@ async function publicarCarrusel(piece: ContentPiece): Promise<PublishResult> {
   // Instagram no deja links que se puedan tocar en el texto: se manda a la bio,
   // que apunta al portal. Solo si la noticia tiene nota publicada.
   const nota = await linkDeLaNota(piece.raw_news_id)
-  const texto = [payload.caption, nota ? "Lee la nota completa en el link de la bio." : null, (payload.hashtags ?? []).join(" ")]
+  const dominio = nota ? dominioDe(nota) : null
+  const ctaNota = nota
+    ? dominio
+      ? `Lee la nota completa en ${dominio} siguiendo el link en la bio 🔗`
+      : "Lee la nota completa siguiendo el link en la bio 🔗"
+    : null
+  const texto = [payload.caption, ctaNota, (payload.hashtags ?? []).join(" ")]
     .filter((parte): parte is string => !!parte && parte.trim().length > 0)
     .join("\n\n")
 
@@ -253,24 +267,40 @@ async function publicarCarrusel(piece: ContentPiece): Promise<PublishResult> {
 }
 
 /**
- * Facebook: la portada del carrusel y el texto largo, en la pagina de la
- * empresa. La pieza ya nacio con la forma de Facebook (ver
- * `render/facebook.ts`): aqui solo se junta el texto como lo haria LinkedIn.
+ * Facebook: la portada del carrusel (o imagen unica) y el texto, en la pagina
+ * de la empresa. La estrategia del link al portal es configurable en Marca:
+ * en la descripcion, en el primer comentario o como post de enlace nativo.
  */
 async function publicarEnFacebook(piece: ContentPiece): Promise<PublishResult> {
   const imagen = piece.payload?.image
-  if (!imagen) {
-    return { ok: false, error: "La pieza de Facebook no tiene imagen." }
-  }
-
   const texto = buildCommentary(piece.payload)
   if (!texto.trim()) {
     return { ok: false, error: "La pieza no tiene texto que publicar." }
   }
-  // El link a la nota del portal va en el primer comentario, no en el texto
-  // (Facebook le resta alcance a los posts con links). El texto termina
-  // diciendolo, para que quien llega al final sepa donde seguir leyendo.
-  const nota = await linkDeLaNota(piece.raw_news_id)
+
+  const [{ data: cfg }, nota] = await Promise.all([
+    supabaseAdmin().from("generation_config").select("carousel").eq("account_id", piece.account_id).maybeSingle(),
+    linkDeLaNota(piece.raw_news_id),
+  ])
+  const modoLink = estiloDesdeConfig((cfg as { carousel?: unknown } | null)?.carousel).linkFacebook
+
+  if (nota && modoLink === "link_nativo") {
+    const resultado = await publicarFacebook(piece.account_id, { texto: texto.trim(), link: nota })
+    if (!resultado.ok) return { ok: false, error: resultado.error }
+    return { ok: true, urn: resultado.postId }
+  }
+
+  if (!imagen) {
+    return { ok: false, error: "La pieza de Facebook no tiene imagen." }
+  }
+
+  if (nota && modoLink === "descripcion") {
+    const cuerpo = `${texto.trim()}\n\nLee la nota completa aquí 👉 ${nota}`
+    const resultado = await publicarFacebook(piece.account_id, { texto: cuerpo, imagenes: [imagen] })
+    if (!resultado.ok) return { ok: false, error: resultado.error }
+    return { ok: true, urn: resultado.postId }
+  }
+
   const cuerpo = nota ? `${texto.trim()}\n\nLee la nota completa en el primer comentario.` : texto
   const resultado = await publicarFacebook(piece.account_id, { texto: cuerpo, imagenes: [imagen] })
   if (!resultado.ok) return { ok: false, error: resultado.error }

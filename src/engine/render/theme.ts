@@ -307,6 +307,25 @@ export const CIERRE_POR_DEFECTO: Cierre = {
 export const PLANTILLAS = ["clasica", "editorial", "impacto", "periodico", "plogy"] as const
 export type Plantilla = (typeof PLANTILLAS)[number]
 
+/**
+ * Como salen las publicaciones de noticias en Instagram y Facebook:
+ * - `carrusel`: el carrusel de varias laminas (portada, desarrollo y cierre).
+ * - `imagen_unica`: una sola imagen (la portada de la plantilla elegida, sin
+ *   numeracion ni "desliza") con descripcion corta orientada a llevar trafico
+ *   al portal.
+ */
+export const FORMATOS_PUBLICACION = ["carrusel", "imagen_unica"] as const
+export type FormatoPublicacion = (typeof FORMATOS_PUBLICACION)[number]
+
+/**
+ * Donde va el enlace a la nota del portal en Facebook:
+ * - `descripcion`: visible al final del texto corto (sin riesgo de filtro spam).
+ * - `comentario`: en el primer comentario, para que el post nazca sin enlace.
+ * - `link_nativo`: post de enlace nativo de Facebook (tarjeta clickeable).
+ */
+export const LINKS_FACEBOOK = ["descripcion", "comentario", "link_nativo"] as const
+export type LinkFacebook = (typeof LINKS_FACEBOOK)[number]
+
 /** Lo que el usuario puede cambiar desde la interfaz. */
 export type Estilo = {
   paleta: Paleta
@@ -356,6 +375,10 @@ export type Estilo = {
    * `estilos-noticia.tsx`).
    */
   plantilla: Plantilla
+  /** Carrusel de varias laminas o una sola imagen con descripcion corta. */
+  formato: FormatoPublicacion
+  /** Donde colocar el link a la nota del portal en Facebook. */
+  linkFacebook: LinkFacebook
 }
 
 export const ESTILO_POR_DEFECTO: Estilo = {
@@ -372,6 +395,8 @@ export const ESTILO_POR_DEFECTO: Estilo = {
   fotosLiterales: false,
   cierre: CIERRE_POR_DEFECTO,
   plantilla: "clasica",
+  formato: "carrusel",
+  linkFacebook: "comentario",
 }
 
 /** Arma el estilo a partir de lo guardado en `generation_config.carousel`. */
@@ -409,6 +434,10 @@ export function estiloDesdeConfig(valor: unknown): Estilo {
     fotosLiterales: raw.fotosLiterales === true,
     cierre: cierreDesdeConfig(raw.cierre),
     plantilla: (PLANTILLAS as readonly string[]).includes(String(raw.plantilla)) ? (raw.plantilla as Plantilla) : "clasica",
+    formato: raw.formato === "imagen_unica" ? "imagen_unica" : "carrusel",
+    linkFacebook: (LINKS_FACEBOOK as readonly string[]).includes(String(raw.linkFacebook))
+      ? (raw.linkFacebook as LinkFacebook)
+      : "comentario",
   }
 }
 

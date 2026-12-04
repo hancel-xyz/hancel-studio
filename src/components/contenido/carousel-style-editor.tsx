@@ -8,7 +8,45 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { FUENTES, PALETAS, type Estilo, type Plantilla } from "@/engine/render/theme"
+import {
+  FUENTES,
+  PALETAS,
+  type Estilo,
+  type FormatoPublicacion,
+  type LinkFacebook,
+  type Plantilla,
+} from "@/engine/render/theme"
+
+const FORMATOS: { valor: FormatoPublicacion; nombre: string; pista: string }[] = [
+  {
+    valor: "imagen_unica",
+    nombre: "Una sola imagen",
+    pista: "Solo la portada del estilo elegido (sin numeración) con descripción corta para llevar tráfico al portal.",
+  },
+  {
+    valor: "carrusel",
+    nombre: "Carrusel (varias láminas)",
+    pista: "Portada, láminas de desarrollo y cierre en Instagram; texto extendido en Facebook.",
+  },
+]
+
+const LINKS_FB: { valor: LinkFacebook; nombre: string; pista: string }[] = [
+  {
+    valor: "descripcion",
+    nombre: "En la descripción",
+    pista: "El enlace va visible al final del texto corto. Nunca lo oculta el filtro de spam de comentarios.",
+  },
+  {
+    valor: "comentario",
+    nombre: "En el primer comentario",
+    pista: "El post sale sin enlace y el link se publica aparte en el primer comentario.",
+  },
+  {
+    valor: "link_nativo",
+    nombre: "Post de enlace nativo",
+    pista: "Tarjeta clickeable directa al portal (usa la imagen y vista previa de la nota).",
+  },
+]
 
 /** Los estilos de noticia que se pueden elegir, con lo que los distingue. */
 const ESTILOS: { valor: Plantilla; nombre: string; pista: string }[] = [
@@ -35,6 +73,8 @@ export function CarouselStyleEditor({
 }) {
   const [paleta, setPaleta] = React.useState(paletaActual)
   const [plantilla, setPlantilla] = React.useState<Plantilla>(estilo.plantilla)
+  const [formato, setFormato] = React.useState<FormatoPublicacion>(estilo.formato)
+  const [linkFacebook, setLinkFacebook] = React.useState<LinkFacebook>(estilo.linkFacebook)
   // Plogy tiene su plantilla propia: solo se ofrece a la cuenta que ya la usa.
   const estilos = estilo.plantilla === "plogy" ? [...ESTILOS, { valor: "plogy" as const, nombre: "Plogy", pista: "La estructura propia de Plogy." }] : ESTILOS
   const [fuente, setFuente] = React.useState(estilo.fuente)
@@ -50,6 +90,8 @@ export function CarouselStyleEditor({
 
   const dirty =
     plantilla !== estilo.plantilla ||
+    formato !== estilo.formato ||
+    linkFacebook !== estilo.linkFacebook ||
     paleta !== paletaActual ||
     fuente !== estilo.fuente ||
     marca !== estilo.marca ||
@@ -63,6 +105,8 @@ export function CarouselStyleEditor({
   const save = () => {
     const form = new FormData()
     form.set("plantilla", plantilla)
+    form.set("formato", formato)
+    form.set("linkFacebook", linkFacebook)
     form.set("paleta", paleta)
     form.set("fuente", fuente)
     form.set("marca", marca)
@@ -92,6 +136,59 @@ export function CarouselStyleEditor({
 
       <CardContent className="space-y-5">
         <div className="grid gap-2">
+          <Label>Formato en Instagram y Facebook</Label>
+          <p className="text-muted-foreground text-xs">
+            Elige si las noticias salen como carrusel de varias láminas o como una sola imagen (la portada del estilo elegido) con
+            descripción corta. Puedes cambiar entre ambos cuando quieras para comparar resultados.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {FORMATOS.map((f) => (
+              <button
+                key={f.valor}
+                type="button"
+                onClick={() => {
+                  setResult(null)
+                  setFormato(f.valor)
+                }}
+                aria-pressed={formato === f.valor}
+                className={`flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors ${
+                  formato === f.valor ? "border-primary ring-primary ring-2" : "border-input hover:bg-accent"
+                }`}
+              >
+                <span className="text-sm font-medium">{f.nombre}</span>
+                <span className="text-muted-foreground text-xs leading-snug">{f.pista}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-2 border-t pt-4">
+          <Label>Enlace al portal en Facebook</Label>
+          <p className="text-muted-foreground text-xs">
+            Dónde se incluye el link de la nota cuando se publica en la página de Facebook.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {LINKS_FB.map((l) => (
+              <button
+                key={l.valor}
+                type="button"
+                onClick={() => {
+                  setResult(null)
+                  setLinkFacebook(l.valor)
+                }}
+                aria-pressed={linkFacebook === l.valor}
+                className={`flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors ${
+                  linkFacebook === l.valor ? "border-primary ring-primary ring-2" : "border-input hover:bg-accent"
+                }`}
+              >
+                <span className="text-sm font-medium">{l.nombre}</span>
+                <span className="text-muted-foreground text-xs leading-snug">{l.pista}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-2 border-t pt-4">
           <Label>Estilo de las noticias</Label>
           <p className="text-muted-foreground text-xs">
             Cómo se ven los carruseles de noticias. La vista previa usa la noticia más reciente de la cuenta, con el logo y la

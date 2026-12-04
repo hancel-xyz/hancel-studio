@@ -9,7 +9,7 @@ import { DashboardShell } from "@/components/dashboard-shell"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { modeloDe } from "@/engine/agents/modelos"
-import { PROMPT_DE_FABRICA, tienePrompt, type AgenteConPrompt } from "@/engine/agents/prompts"
+import { promptDeFabrica, tienePrompt, type AgenteConPrompt } from "@/engine/agents/prompts"
 import { agenteReal, ajustesDe, type Agente } from "@/engine/agents/settings"
 import { proximasPasadas } from "@/engine/agents/turno"
 import { REDES, NOMBRE_DE_RED } from "@/engine/content/types"
@@ -64,7 +64,7 @@ export default async function AgentePage({
 
   const conPrompt = tienePrompt(real)
   const promptActual = conPrompt
-    ? (propios.prompt?.trim() || PROMPT_DE_FABRICA[real as AgenteConPrompt])
+    ? (propios.prompt?.trim() || (await promptDeFabrica(accountId, real as AgenteConPrompt)))
     : null
   const modelo = conPrompt ? await modeloDe(accountId, real as AgenteConPrompt) : null
 

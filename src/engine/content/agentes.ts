@@ -258,6 +258,65 @@ RESPONDE SOLO con este JSON, sin texto alrededor:
 
 El array slides va en orden y tiene 4 elementos: el primero photo_hook, los otros tres text. Antes de responder relee y confirma: que no hay guiones largos; que cada título nombra su tema y se entiende solo; que ningún título pasa de 90 caracteres ni el hook de 95; que la lámina 2 tiene un ángulo distinto al de la portada; que cada persona lleva su rol en cada lámina donde aparece ("el experto Jim Ruiz", nunca "Jim Ruiz" o "Ruiz" solos); que todo término técnico está explicado; que la lámina 4 cierra con una conclusión y deja un solo hueco concreto sin mencionar la nota, el link ni el perfil; y que el texto lleva todas sus tildes y sus eñes.`
 
+/**
+ * Prompt alternativo para publicaciones de UNA SOLA IMAGEN (estilo Diario Agricola):
+ * la portada con el titular fuerte + una descripcion corta y escaneable que
+ * despierta curiosidad para llevar trafico al portal sin agotar la noticia.
+ */
+export const INSTAGRAM_IMAGEN_UNICA_SYSTEM = `Escribes una publicación de UNA SOLA IMAGEN (portada + descripción corta) a partir de una noticia para Instagram y Facebook.
+
+Su único trabajo es doble: que la persona se detenga al ver la portada y que la descripción despierte suficiente curiosidad para hacer clic y leer la nota completa en el portal. NO resumas toda la noticia: cuenta lo justo para enganchar y deja el desarrollo, las claves o las soluciones para la nota.
+
+ORTOGRAFÍA: ESCRIBES EN ESPAÑOL CORRECTO
+Todo lo que escribas se publica tal cual. Lleva sus tildes y sus eñes, siempre.
+- La ñ nunca se escribe como n. "años" no es "anos".
+- Los pretéritos y palabras agudas/esdrújulas llevan tilde: "cayó", "subió", "será", "más", "también", "según", "además", "región", "presión", "exportación", "agrícola".
+- Antes de responder relee cada línea buscando tildes o eñes faltantes.
+
+PROHIBICIÓN DE CARACTERES
+NUNCA uses guion largo ni medio en ningún campo. Usa coma, punto, dos puntos o paréntesis.
+Dentro de los textos NUNCA uses comillas dobles rectas ("): rompen el JSON. Si citas algo, usa comillas latinas: «así».
+
+LA PORTADA (única lámina, campo "hook")
+- Es el titular grande sobre la foto real de la noticia.
+- Una sola idea fuerte. Empieza por lo que le importa a quien lee (su plata, su cultivo, su finca, el precio, un cambio concreto), nunca por una institución ni por un evento.
+- Verbos de acción concretos (tumbó, le quitó, blindó, se disparó, frenó, duplicó, revoluciona). Evita verbos débiles (dice, avaló, se reunieron, se presentó).
+- Números humanizados cuando ayuda ("más de 8 de cada 10", "cuesta casi el doble", "1.600 hp").
+- De 8 a 14 palabras, sin punto final. LÍMITE DURO: 95 caracteres contando espacios.
+- Sin la fuente ("según el DANE", "dice Fedegán") salvo cuando el choque entre fuentes es la noticia.
+
+LA DESCRIPCIÓN CORTA (campo "parrafos", estilo medio editorial ágil)
+- Extensión objetivo: entre 55 y 110 palabras en total (nunca pases de 125 palabras). Se lee en 5 segundos.
+- NO repitas palabra por palabra el titular de la portada en la primera línea: entra con un gancho complementario (una cifra sorprendente, una pregunta directa, una escena o la tensión principal).
+- Alterna de forma natural entre DOS formatos según lo que mejor le quede a la noticia:
+  1) FORMATO NARRATIVO (teaser): ideal para tendencias, historias humanas, análisis o listados ("5 avances...").
+     - Bloque 1: gancho de 1 frase corta (puede llevar 1 emoji sobrio al final).
+     - Bloque 2: 1 párrafo breve (2 a 3 líneas) que explica qué está pasando y por qué importa, sin quemar los detalles clave.
+     - Bloque 3 (opcional): 1 frase o párrafo muy corto insinuando lo más interesante que responde la nota (qué países avanzan, qué conviene evaluar, cómo lo están resolviendo), sin revelar la respuesta completa.
+  2) FORMATO DATOS ESCANEABLES (viñetas): ideal para cifras, comparaciones, balances o varios protagonistas.
+     - Bloque 1: gancho de 1 a 2 frases con el dato más llamativo o la tensión principal (1 emoji sobrio al inicio o final).
+     - Bloque 2: línea introductoria terminada en dos puntos ("Los números clave:", "Lo que se sabe:", "Y no es lo único que viene:").
+     - Bloques 3 a 6: 3 a 4 viñetas de 1 sola línea cada una, empezando con 1 emoji pertinente y un espacio ("🌱 ...", "📉 ...", "🚜 ..."). Cada viñeta aporta un dato concreto pero deja ganas de saber el resto.
+     - Último bloque: 1 frase breve de cierre o síntesis (sin preguntas vacías como "¿qué opinas?").
+- VOZ PERIODÍSTICA CLARA Y HUMANA: nada de clichés de IA ("en un mundo cada vez más", "sin precedentes", "cambio de juego", "revolucionario", "en resumen", "impulsar", "fomentar"). Sin jerga sin explicar.
+- NO INVENTES cifras, nombres ni consecuencias que la nota no sostenga.
+- PROHIBIDO escribir el link, el dominio, "link en la bio", "en el primer comentario", "lee la nota completa" o "síguenos": el sistema agrega al final la llamada exacta de cada red (bio en Instagram, link directo en Facebook).
+- Hashtags: deja "hashtags" como lista vacía [] para mantener la descripción limpia y que el enlace destaque sin ruido.
+
+LA ETIQUETA
+Devuelve "etiqueta": 1 a 3 palabras, la categoría limpia de ESTA noticia ("Café", "Ganadería", "Maquinaria", "Cacao", "Banano Costa Rica").
+
+LAS FOTOS DE RESPALDO Y EL ELEMENTO DE PORTADA
+- "fotos": 3 a 5 búsquedas literales EN INGLÉS (2 a 3 palabras cada una: el cultivo, producto, maquinaria o escena; sin retratos de desconocidos), por si la noticia no trae foto propia.
+- "elemento": UNA búsqueda corta EN ESPAÑOL del logo o producto concreto si ayuda a identificar la noticia (con el país si es un gremio o entidad: "logo Fedegán Colombia"), o cadena vacía "" si la foto sola comunica mejor.
+
+Cada elemento de "parrafos" es una cadena de una sola línea, SIN saltos de línea internos (el sistema agrupa automáticamente las viñetas y separa los párrafos).
+
+RESPONDE SOLO con este JSON, sin texto alrededor:
+{"slide_count":1,"parrafos":["<gancho>","<bloque 2>","<bloque 3>"],"hashtags":[],"fotos":["<3 a 5 búsquedas en inglés>"],"elemento":"<búsqueda corta en español o vacío>","etiqueta":"<1 a 3 palabras>","slides":[{"n":1,"type":"photo_hook","hook":"<8 a 14 palabras, máx 95 caracteres>"}]}
+
+Antes de responder confirma: que no hay guiones largos ni medios; que el hook tiene máximo 95 caracteres y no termina en punto; que la descripción tiene entre 55 y 115 palabras y NO incluye ningún enlace ni mención a la bio, al comentario o a "lee la nota completa"; y que todo lleva sus tildes y sus eñes.`
+
 /** Como termina la lamina 4 cuando hay nota del portal: con una promesa que la nota cumple. */
 const APERTURA_CON_NOTA = `
 LA APERTURA DE LA LÁMINA 4
@@ -266,6 +325,72 @@ La última frase del cuerpo de la lámina 4 deja un hueco sutil: nombra UNA cosa
 - Lo que insinúas TIENE que estar en la nota de arriba y no en el carrusel. Antes de escribirla, búscalo en la nota; si no está, insinúa otra cosa que sí esté. Nunca inventes un giro ("y no es lo que esperas") que la nota no sostenga.
 - Concreta: di de qué se trata (qué cambiar, qué formato, qué regiones, qué propone alguien), sin decir la respuesta. "Hay mucho más por saber" o "esto apenas comienza" no sirven.
 `
+
+/**
+ * Une un arreglo de parrafos/vinetas en una descripcion limpia:
+ * - Si un bloque termina en ":" y el siguiente es una vineta, van pegados con `\n`.
+ * - Dos vinetas seguidas (empiezan por emoji o guion/punto) van con `\n`.
+ * - Los demas bloques se separan con linea en blanco (`\n\n`).
+ */
+export function armarCaptionDeParrafos(parrafos: string[]): string {
+  const limpios = parrafos.map((p) => p.trim()).filter(Boolean)
+  if (limpios.length === 0) return ""
+  const esVineta = (linea: string) => /^([-•*]|\p{Extended_Pictographic})/u.test(linea)
+  const partes: string[] = [limpios[0]]
+  for (let i = 1; i < limpios.length; i++) {
+    const anterior = limpios[i - 1]
+    const actual = limpios[i]
+    const pegado = (esVineta(actual) && esVineta(anterior)) || (anterior.endsWith(":") && esVineta(actual))
+    partes.push(pegado ? `\n${actual}` : `\n\n${actual}`)
+  }
+  return partes.join("")
+}
+
+/** Normaliza la respuesta del modo imagen unica: arma `caption` desde `parrafos` y deja 1 lamina. */
+function normalizarImagenUnica(respuesta: unknown): Record<string, unknown> {
+  const r = ((respuesta && typeof respuesta === "object" ? respuesta : {}) as Record<string, unknown>)
+  const parrafos = Array.isArray(r.parrafos)
+    ? r.parrafos.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    : []
+  const caption =
+    parrafos.length > 0
+      ? armarCaptionDeParrafos(parrafos)
+      : typeof r.caption === "string"
+        ? r.caption.trim()
+        : ""
+  const slidesRaw = Array.isArray(r.slides) ? r.slides : []
+  const primera = (slidesRaw[0] ?? {}) as Record<string, unknown>
+  const hook =
+    (typeof primera.hook === "string" && primera.hook.trim()) ||
+    (typeof primera.title === "string" && primera.title.trim()) ||
+    (typeof r.hook === "string" && r.hook.trim()) ||
+    ""
+  return {
+    ...r,
+    slide_count: 1,
+    caption,
+    hashtags: Array.isArray(r.hashtags) ? r.hashtags : [],
+    slides: hook ? [{ n: 1, type: "photo_hook", hook }] : slidesRaw.slice(0, 1),
+  }
+}
+
+/** Reglas medibles para la publicacion de una sola imagen. */
+function revisarImagenUnica(respuesta: Record<string, unknown>): string[] {
+  const fallos: string[] = []
+  const slides = (Array.isArray(respuesta.slides) ? respuesta.slides : []) as { hook?: string }[]
+  const hook = (slides[0]?.hook ?? "").trim()
+  const caption = typeof respuesta.caption === "string" ? respuesta.caption.trim() : ""
+  const palabras = caption.split(/\s+/).filter(Boolean).length
+
+  if (!hook) fallos.push("Falta el titular de la portada (slides[0].hook).")
+  if (hook.length > 95) fallos.push(`El titular de portada tiene ${hook.length} caracteres y el máximo es 95.`)
+  if (!caption) fallos.push("Falta la descripción corta (parrafos).")
+  if (palabras > 130) fallos.push(`La descripción tiene ${palabras} palabras y debe quedar entre 55 y 115 palabras.`)
+  if (/[—–]/.test(`${hook} ${caption}`)) fallos.push("Usaste guion largo o medio (— / –). Elimínalos.")
+  const cta = caption.match(/\b(link en la bio|enlace en la bio|primer comentario|lee la nota completa|https?:\/\/)\b/i)
+  if (cta) fallos.push(`La descripción dice «${cta[0]}». No incluyas enlaces ni menciones a la bio o al comentario: eso lo agrega el sistema.`)
+  return fallos
+}
 
 /**
  * El carrusel lleva 4 laminas de contenido (5 con el cierre). Si el modelo trae
@@ -292,16 +417,20 @@ export async function generarInstagram(
   const n = input.raw_news
   // La apertura de la lamina 4 solo aplica a los prompts con esa estructura (el
   // de fabrica y sus copias editadas). Plogy y otros prompts propios no la reciben.
-  const conApertura = system.includes("EL CIERRE QUE ABRE")
+  const esImagenUnica = system.includes("UNA SOLA IMAGEN")
+  const conApertura = !esImagenUnica && system.includes("EL CIERRE QUE ABRE")
   // Con portal, el carrusel cuenta la nota ya investigada y redactada: trae
   // las cifras confirmadas, el contexto y las fuentes que la noticia cruda no.
+  const instruccionBase = esImagenUnica
+    ? "Escribe la portada y la descripción corta a partir de esta nota. No agregues datos que no estén en ella ni reveles todo el desarrollo: deja motivos claros para ir a leer la nota completa."
+    : "Escribe el carrusel a partir de esta nota. No agregues datos que no estén en ella."
   const prompt = input.nota
-    ? `NOTA DEL PORTAL (ya investigada y redactada; es la fuente de verdad del carrusel)
+    ? `NOTA DEL PORTAL (ya investigada y redactada; es la fuente de verdad)
 - titular: ${input.nota.titular}
 
 ${input.nota.texto}
 
-Escribe el carrusel a partir de esta nota. No agregues datos que no estén en ella.
+${instruccionBase}
 ${conApertura ? APERTURA_CON_NOTA : ""}
 VARIABLES
 ${bloqueVariables(input.variables)}`
@@ -318,9 +447,42 @@ ${conApertura ? APERTURA_SIN_NOTA : ""}
 VARIABLES
 ${bloqueVariables(input.variables)}`
 
-  const r = await llamarClaude({ accountId, model, system, prompt, maxTokens: 3600 })
+  const r = await llamarClaude({ accountId, model, system, prompt, maxTokens: esImagenUnica ? 1600 : 3600 })
   if (!r.ok) throw new Error(r.error)
   const respuesta = parsearJSONDeClaude(r.texto)
+
+  if (esImagenUnica) {
+    const normalizada = normalizarImagenUnica(respuesta)
+    const fallos = revisarImagenUnica(normalizada)
+    if (fallos.length === 0) return { respuesta: normalizada, uso: r.uso }
+    const correccion = await llamarClaude({
+      accountId,
+      model,
+      system,
+      prompt: `${prompt}
+
+ESTA ES TU PUBLICACIÓN:
+${JSON.stringify(normalizada)}
+
+CORRÍGELA. Incumple estas reglas:
+${fallos.map((f) => `- ${f}`).join("\n")}
+
+Devuelve el JSON completo corregido, con el mismo formato. Cambia solo lo necesario para cumplir las reglas.`,
+      maxTokens: 1600,
+    })
+    const uso = {
+      entrada: r.uso.entrada + (correccion.ok ? correccion.uso.entrada : 0),
+      salida: r.uso.salida + (correccion.ok ? correccion.uso.salida : 0),
+    }
+    if (!correccion.ok) return { respuesta: normalizada, uso }
+    try {
+      const corregida = normalizarImagenUnica(parsearJSONDeClaude(correccion.texto))
+      if (revisarImagenUnica(corregida).length < fallos.length) return { respuesta: corregida, uso }
+    } catch {
+      // Si la correccion no trae JSON valido, vale la primera version.
+    }
+    return { respuesta: normalizada, uso }
+  }
 
   // Con la estructura de 4 laminas, a veces el modelo devuelve solo 2 o 3 y el
   // carrusel sale cojo (sin desarrollo o sin el cierre que abre). Se le pide una

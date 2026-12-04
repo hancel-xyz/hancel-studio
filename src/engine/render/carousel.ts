@@ -1,5 +1,6 @@
 import type { RawNews } from "@/lib/types"
 
+import { armarCaptionDeParrafos } from "../content/agentes"
 import { leerPagina } from "../redaccion/fuentes"
 import { supabaseAdmin } from "../supabase-admin"
 import { terminosDeBusqueda } from "./keywords"
@@ -193,7 +194,10 @@ export function arreglarOrtografia(texto: string): string {
   )
 }
 
-export function parseInstagramResponse(respuesta: unknown): {
+export function parseInstagramResponse(
+  respuesta: unknown,
+  opciones: { permitirUnaLamina?: boolean } = {}
+): {
   caption: string
   hashtags: string[]
   slides: Slide[]
@@ -217,15 +221,23 @@ export function parseInstagramResponse(respuesta: unknown): {
           items: slide.items ? slide.items.map(arreglarOrtografia) : slide.items,
         }
   )
-  if (slides.length < MIN_SLIDES) {
+  const admiteUna = opciones.permitirUnaLamina || Number(raiz.slide_count) === 1
+  const minimo = admiteUna ? 1 : MIN_SLIDES
+  if (slides.length < minimo) {
     throw new Error(
       `El agente de Instagram devolvio ${slides.length} slides utiles y hacen falta al menos ` +
-        `${MIN_SLIDES}. Se esperaba {"caption":"...","hashtags":[...],"slides":[{"n":1,` +
-        `"type":"photo_hook","hook":"..."},{"n":2,"type":"text","title":"...","body":"..."}]}.`
+        `${minimo}. Se esperaba {"caption":"...","hashtags":[...],"slides":[{"n":1,` +
+        `"type":"photo_hook","hook":"..."}]}.`
     )
   }
 
-  const caption = typeof raiz.caption === "string" ? arreglarOrtografia(raiz.caption.trim()) : ""
+  const captionCrudo =
+    typeof raiz.caption === "string" && raiz.caption.trim().length > 0
+      ? raiz.caption.trim()
+      : Array.isArray(raiz.parrafos)
+        ? armarCaptionDeParrafos(raiz.parrafos.filter((p): p is string => typeof p === "string"))
+        : ""
+  const caption = captionCrudo ? arreglarOrtografia(captionCrudo) : ""
   const hashtags = Array.isArray(raiz.hashtags)
     ? raiz.hashtags
         .filter((h): h is string => typeof h === "string" && h.trim().length > 0)
@@ -272,7 +284,9 @@ export async function generarCarrusel(
   /** Dibuja ademas la portada suelta que usa Facebook. */
   conPortadaFacebook = false
 ): Promise<CarouselPayload> {
-  const { caption, hashtags, slides, fotos, elemento, etiqueta } = parseInstagramResponse(respuesta)
+  const { caption, hashtags, slides, fotos, elemento, etiqueta } = parseInstagramResponse(respuesta, {
+    permitirUnaLamina: estilo.formato === "imagen_unica",
+  })
 
   // Plogy tiene su propia estructura de laminas, no la clasica recoloreada.
   if (estilo.plantilla === "plogy") {
@@ -280,6 +294,56 @@ export async function generarCarrusel(
   }
   if (estilo.plantilla === "editorial" || estilo.plantilla === "impacto" || estilo.plantilla === "periodico") {
     return generarCarruselAlterno(pieceKey, { caption, hashtags, slides, fotos, elemento, etiqueta }, news, estilo, nichos, conPortadaFacebook)
+  }
+
+  const soloPortada = estilo.formato === "imagen_unica" || slides.length === 1
+  if (soloPortada) {
+    const logo = await descargarFoto(estilo.logo)
+    const terminos = fotos.length > 0 ? fotos : terminosDeBusqueda(news, nichos, estilo.fotosLiterales)
+    const banco = new BancoDeFotos(terminos)
+    const creditos: { autor: string; url: string }[] = []
+    const delBanco = async (): Promise<string | null> => {
+      if (!estilo.usarFotos || !pexelsConfigurado()) return null
+      const elegida = await banco.siguiente()
+      if (!elegida) return null
+      const descargada = await descargarFotoPexels(elegida)
+      if (descargada && elegida.autor) creditos.push({ autor: elegida.autor, url: elegida.autorUrl })
+      return descargada
+    }
+    const hecho = await fotoDelHecho(news)
+    const fotoPortada = hecho?.foto ?? (await delBanco()) ?? (await descargarFoto(news?.image_url))
+    const hallado = news?.account_id ? await buscarInserto(elemento, news.account_id, fotoPortada) : null
+    const insertoAjuste = hallado && hallado.proporcion > 0.62 && hallado.proporcion < 1.6 ? "llenar" : "encajar"
+    const insertoPos = Math.floor(Math.random() * 4)
+    const insertoForma = Math.random() < 0.5 ? "circulo" : "cuadrado"
+    const antetitulo = (etiqueta || news?.tema || news?.niche || "").trim() || null
+    let png = await renderSlide(
+      {
+        slide: slides[0],
+        variante: "portada",
+        foto: fotoPortada,
+        etiqueta: antetitulo,
+        logo,
+        inserto: hallado?.imagen ?? null,
+        insertoPos,
+        insertoForma,
+        insertoAjuste,
+      },
+      1,
+      { ...estilo, mostrarPaginacion: false }
+    )
+    if (hecho) png = await estamparCredito(png, hecho.medio, estilo)
+    const images = await subirCarrusel(pieceKey, [png])
+    return {
+      caption,
+      hashtags,
+      images,
+      ...(conPortadaFacebook && images[0] ? { portadaFacebook: images[0] } : {}),
+      slideCount: 1,
+      portadaSinFoto: fotoPortada === null,
+      terminosFoto: terminos.slice(0, 6),
+      creditos,
+    }
   }
 
   // El cierre es una lamina de marca, no del guion: se añade aqui y no se le
@@ -661,6 +725,34 @@ async function generarCarruselPlogy(
   const imagenes: Buffer[] = []
   let fotoPortada: string | null = null
   const hecho = await fotoDelHecho(news)
+  if (estilo.formato === "imagen_unica" || slides.length === 1) {
+    fotoPortada = await fotoEnByN(hecho?.foto ?? (await delBanco()) ?? (await descargarFoto(news?.image_url)))
+    let png = await renderPlogy({
+      composicion: "portada",
+      fondo: "tinta",
+      titular: titularDe(slides[0]),
+      foto: fotoPortada,
+      inserto: hallado?.imagen ?? null,
+      n: 1,
+      total: 1,
+      tema,
+      handle: estilo.marca,
+      logoClaro,
+      logoOscuro,
+    })
+    if (hecho) png = await estamparCredito(png, hecho.medio, estilo)
+    const images = await subirCarrusel(pieceKey, [png])
+    return {
+      caption,
+      hashtags,
+      images,
+      ...(conPortadaFacebook && images[0] ? { portadaFacebook: images[0] } : {}),
+      slideCount: 1,
+      portadaSinFoto: fotoPortada === null,
+      terminosFoto: terminos.slice(0, 6),
+      creditos,
+    }
+  }
   for (const [i, slide] of slides.entries()) {
     const { composicion, fondo } = reparto[i]
     const necesitaFoto = composicion === "portada" || composicion === "foto"
@@ -794,6 +886,38 @@ async function generarCarruselAlterno(
   const reparto = plantilla === "impacto" ? Array.from({ length: interiores }, () => (conFotos ? ("foto" as const) : ("texto" as const))) : repartirNoticia(interiores, conFotos)
   // La fecha de la noticia, para el pie del estilo periodico ("28 de octubre de 2026").
   const fecha = new Date(news?.created_at ?? Date.now()).toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Bogota" })
+  if (estilo.formato === "imagen_unica" || slides.length === 1) {
+    const estiloPortada = { ...estilo, mostrarPaginacion: false }
+    let png = await renderNoticia({
+      plantilla,
+      composicion: "portada",
+      titular: titularDe(slides[0]),
+      nicho,
+      fecha,
+      foto: fotoPortada,
+      inserto: hallado?.imagen ?? null,
+      insertoForma,
+      insertoAjuste,
+      insertoPos,
+      n: 1,
+      total: 1,
+      logoClaro,
+      logoOscuro,
+      estilo: estiloPortada,
+    })
+    if (hecho) png = await estamparCredito(png, hecho.medio, estiloPortada)
+    const images = await subirCarrusel(pieceKey, [png])
+    return {
+      caption,
+      hashtags,
+      images,
+      ...(conPortadaFacebook && images[0] ? { portadaFacebook: images[0] } : {}),
+      slideCount: 1,
+      portadaSinFoto: fotoPortada === null,
+      terminosFoto: terminos.slice(0, 6),
+      creditos,
+    }
+  }
   const comun = { plantilla, nicho, fecha, total, logoClaro, logoOscuro, estilo, insertoForma, insertoAjuste, insertoPos } as const
   const imagenes: Buffer[] = []
   for (const [i, slide] of slides.entries()) {

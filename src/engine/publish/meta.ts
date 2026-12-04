@@ -57,7 +57,7 @@ export async function elegirPaginaFacebook(accountId: string, pagina: PaginaFace
 
 export async function publicarFacebook(
   accountId: string,
-  opciones: { texto: string; imagenes?: string[]; video?: string; titulo?: string }
+  opciones: { texto: string; imagenes?: string[]; video?: string; titulo?: string; link?: string }
 ): Promise<ResultadoPublicacion> {
   const pagina = (await secretosDe(accountId)).facebook_page_id
   if (!pagina) return { ok: false, error: "Falta elegir la página de Facebook en Configuración > Conexiones." }
@@ -77,6 +77,17 @@ export async function publicarFacebook(
   }
 
   const imagenes = (opciones.imagenes ?? []).filter(Boolean)
+  if (opciones.link && imagenes.length === 0) {
+    const r = await ejecutar(accountId, "facebook", "FACEBOOK_CREATE_POST", {
+      page_id: pagina,
+      message: opciones.texto,
+      link: opciones.link,
+      published: true,
+    }, 120_000)
+    if (!r.ok) return r
+    return { ok: true, postId: idDe(r.data) ?? "publicado" }
+  }
+
   if (imagenes.length === 0) return { ok: false, error: "La publicación no tiene imágenes." }
   const r = await ejecutar(accountId, "facebook", "FACEBOOK_CREATE_MULTI_PHOTO_POST", {
     page_id: pagina,
