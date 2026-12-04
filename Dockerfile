@@ -26,8 +26,9 @@ RUN apt-get update \
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
-# Fuentes usadas por Satori/ImageResponse leidas via process.cwd()
+# Fuentes y fondo fijo de precios usados por Satori/ImageResponse leidos via process.cwd()
 COPY --from=builder /app/src/engine/render/fonts ./src/engine/render/fonts
+COPY --from=builder /app/src/engine/precios/assets ./src/engine/precios/assets
 
 EXPOSE 3000
 CMD ["node", "server.js"]
